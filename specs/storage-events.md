@@ -466,6 +466,10 @@ the passive WAL checkpoint are qualitative startup pragmas (R2).
 
 ## Used by
 
+- event-coalescing — its coalescer commits each flushed snapshot through this
+  spec's durable publish transaction (R15–R18) and rides the manifest split
+  (R16), single-connection serialization (R3), post-commit durable-stream wakes
+  (R23), and replay contiguity (R28) unchanged.
 - scheduler — schedule-table ownership and column conventions (R11, R12,
   R14), migration registration (R10), the durable publish transaction for
   fired events (R15–R18); its single delivery loop assumes the

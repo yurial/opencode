@@ -268,6 +268,7 @@ config directory.
 | `experimental.primary_tools` | string[] | Tools restricted to primary agents |
 | `experimental.continue_loop_on_deny` | boolean | Continue loop after denied tool call |
 | `experimental.mcp_timeout` | int > 0 (ms) | MCP request timeout |
+| `experimental.event.part_coalesce_ms` | non-negative int (ms) | Coalescing interval for durable part/message snapshot publication (`message.part.updated`/`message.updated`, two latency lanes) and the V2 tool-progress cadence; `0` disables coalescing — immediate per-call publication (`default: 250`; env override `OPENCODE_EVENT_PART_COALESCE_MS`; see event-coalescing) |
 | `experimental.policies` | policy statement array | Resource access policies (e.g. provider use) |
 
 ### TUI config (`tui.json`)
@@ -336,6 +337,7 @@ paths/globs (from cwd) or URLs.
 | `OPENCODE_EXPERIMENTAL_LSP_TOOL` / `_LSP_TY` / `_OXFMT` / `_PLAN_MODE` / `_CODE_MODE` / `_EVENT_SYSTEM` / `_ICON_DISCOVERY` | Feature gates | with master (some direct) |
 | `OPENCODE_EXPERIMENTAL_NATIVE_LLM`, `OPENCODE_EXPERIMENTAL_WEBSOCKETS`, `OPENCODE_EXPERIMENTAL_FILEWATCHER`, `OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER` | Direct experimental gates | `false` |
 | `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` | Positive int output token cap | unset |
+| `OPENCODE_EVENT_PART_COALESCE_MS` | Overrides `experimental.event.part_coalesce_ms`: durable snapshot coalescing interval for both latency lanes and the V2 tool-progress cadence; `0` disables coalescing | unset |
 | `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | Positive int bash timeout | unset |
 | `OPENCODE_EXPERIMENTAL_EXA` / `OPENCODE_ENABLE_EXA` | Enable Exa websearch | `false` |
 | `OPENCODE_ENABLE_PARALLEL` / `OPENCODE_EXPERIMENTAL_PARALLEL` | Enable Parallel provider | `false` |
@@ -549,6 +551,9 @@ Other commands: `agent generate` (`--path`, `--description`,
 
 - config-v2 — cites V1 key names and legacy normalization behavior as the
   migration source for the V2 surface.
+- event-coalescing — the `experimental.event.part_coalesce_ms` experimental key
+  and the `OPENCODE_EVENT_PART_COALESCE_MS` environment override documented in
+  the tables above are its configuration channel.
 - config-v2-provider-model — adopts config-v1/prime-time window semantics
   (R17) for the `ModelV2.Info` prime-time fields and resolver enforcement,
   and the retryable-block semantics (R18) for `primeTimeRetry`.

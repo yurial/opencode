@@ -244,8 +244,10 @@ Model                Runner / tool fiber              Job store             Chil
   it per R13). Interactive publishes `session.next.tool.progress`
   (`Tool.Progress`, currently unpublishing) under the in-flight call only
   — structured `{ jobID, status, cursor }` with a bounded recent tail (≤ 40
-  lines) at settle boundaries and at most one per quiet window during long
-  waits, honoring the event's bounded-cadence contract. Durable liveness
+  lines) at settle boundaries and, during long waits, at most once per
+  coalescing interval, with state-transition publications waiting no longer
+  than the terminal boundary delay (event-coalescing R2.1/R2.2 unify this
+  cadence with the V1 snapshot lanes). Durable liveness
   for background jobs is a follow-up (L2).
 
 ## Governor (budgets)
@@ -496,6 +498,9 @@ parameter rows. The per-result chunk bound intentionally reuses
 - core-tools-permissions — V1 bash permission precedent adopted here
   against `PermissionV2`.
 - config-v2 — the `interactive.*` parameter rows.
+- event-coalescing — the unified Tool.Progress publication cadence its R17
+  rides on (intermediate updates bounded by the coalescing interval,
+  state transitions by the terminal boundary delay).
 
 ## Used by
 

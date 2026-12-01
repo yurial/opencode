@@ -159,6 +159,8 @@ constants and relies on no other spec's terms, interfaces, or constraints.
 - storage-events — implements this spec's R1–R9 via `EventV2.prune`, the
   `SyncWatermark` window, and the `/sync/history` handler, and reuses its
   watermark terms (watermark-map, watermark, prune-floor, window).
+- event-coalescing — its R5.2 log-denseness invariant cites this spec's
+  sequence-gap rule (R4); no retention behavior changes there.
 
 ## Verification
 

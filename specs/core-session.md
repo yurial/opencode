@@ -12,7 +12,9 @@ Related design specs (drafts, not duplicated here): `specs/v2/session.md` (refer
 parity table, and follow-ups; `packages/opencode/specs/v2/message-shape.md` (reference
 `opencode-v2-message-shape`) covers stored message shape options. Normative engineering
 rules live in `AGENTS.md` ("V2 Session Core"). Event pruning is specified by
-`specs/event-retention.md` (reference `event-retention`). This document describes the
+`specs/event-retention.md` (reference `event-retention`); durable snapshot
+coalescing is specified by `specs/event-coalescing.md` (reference
+`event-coalescing`). This document describes the
 code as it exists; where code and the drafts disagree, this document records the code.
 
 ## Scope
@@ -683,8 +685,13 @@ These represent invariant violations, not operator-recoverable conditions.
 - No durable busy/retrying/idle/interrupted markers; no stale-work rejection after
   runtime attachment replacement; no clustered execution ownership (single-process
   only).
-- Streamed deltas are published per-chunk (no coalescing/buffering before projection
-  rewrites).
+- Streamed deltas are live-only and remain per-chunk. Durable
+  `message.part.updated`/`message.updated` snapshot publication — previously
+  per-chunk as well — is now governed by the durable snapshot coalescing spec
+  (`specs/event-coalescing.md`, reference `event-coalescing`): two latency
+  lanes with last-wins per part/message id, a pending read-back overlay, and
+  flush boundaries. Until that spec is implemented, the code still publishes
+  every snapshot immediately.
 - `to-llm-message.ts` TODO: provider-executed tool results with remote/managed URIs are
   rejected rather than materialized.
 - `SessionV2.create` TODO: restoring recorded sessions onto replacement synchronized
@@ -722,6 +729,10 @@ These represent invariant violations, not operator-recoverable conditions.
 ## Used by
 
 - config-v2-session — intended-API and parity source for this as-built document.
+- event-coalescing — the V1 boundary (§10) and the V2 event vocabulary with the
+  Tool.Progress bounded-cadence contract (§6.1) are the surfaces its coalescer
+  covers; its lane and flush semantics cite this document's publication model
+  (§6.2) and update the §13 as-built statement on per-chunk publication.
 - event-retention — pruning contract applied to the same durable event log.
 - core-discard-context — discard-part filtering step inserted between history
   loading and lowering/compaction in the provider-turn section above,
