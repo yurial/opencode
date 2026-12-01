@@ -690,8 +690,8 @@ These represent invariant violations, not operator-recoverable conditions.
   per-chunk as well — is now governed by the durable snapshot coalescing spec
   (`specs/event-coalescing.md`, reference `event-coalescing`): two latency
   lanes with last-wins per part/message id, a pending read-back overlay, and
-  flush boundaries. Until that spec is implemented, the code still publishes
-  every snapshot immediately.
+  flush boundaries. The coalescer is implemented on the V1 session write
+  boundary.
 - `to-llm-message.ts` TODO: provider-executed tool results with remote/managed URIs are
   rejected rather than materialized.
 - `SessionV2.create` TODO: restoring recorded sessions onto replacement synchronized

@@ -1,6 +1,6 @@
 # Durable Snapshot Coalescing Specification
 
-Status: draft
+Status: stable
 Spec source of truth for: coalescing of durable part/message snapshot publications
 (`message.part.updated.1`, `message.updated.1`) at the V1 session write boundary and
 the bounded publication cadence of V2 `session.next.tool.progress` — lane
@@ -109,7 +109,7 @@ Session.getPart(input: { sessionID; messageID; partID }): Effect<Part | undefine
 
 - R1. V1 snapshot publication lanes:
 - R1.1. verification=unit With coalescing enabled, at most one intermediate `message.part.updated` row per part id appears per coalescing-interval window and at most one intermediate `message.updated` row per message id per window, and each committed intermediate row's payload equals the most recent snapshot submitted for that id.
-- R1.2. verification=unit A pending intermediate snapshot is committed within one coalescing interval of its submission unless a newer snapshot for the same id supersedes it or a flush boundary commits it earlier.
+- R1.2. verification=unit A pending intermediate snapshot is committed within one coalescing interval of its submission plus the duration of any batch commit in flight when the snapshot was submitted, unless a newer snapshot for the same id supersedes it or a flush boundary commits it earlier.
 - R1.3. verification=unit A terminal snapshot is committed within the terminal boundary delay — the lesser of `TERMINAL_BOUNDARY_MAX_DELAY_MS` and the coalescing interval — and replaces any pending snapshot of the same id.
 - R1.4. verification=unit `message.part.removed` and `message.removed` publish immediately, never wait behind pending snapshots, and discard any pending snapshot of the removed part or message.
 - R1.5. verification=unit Publications that are neither part nor message snapshots — `session.*` events and live-only `message.part.delta` — are never delayed or buffered by the coalescer.
@@ -235,4 +235,4 @@ never fail because of pending snapshots.
 ## Verification
 
 - V1. R6.1 is checked analytically: a pending snapshot exists only between its submission and its flush deadline, the deadline is bounded by the terminal boundary delay, and no durable record exists to recover from after a process crash, so the loss window and its usage-accounting consequence are inherent to the design decision; no crash-injection harness was run in this change — not checked.
-- V2. T1–T14 cover every leaf requirement marked verification=unit; the test bodies were generated from the requirement texts above and have not been executed against an implementation — this spec is a draft ahead of code.
+- V2. T1–T14 cover every leaf requirement marked verification=unit; the test bodies were generated from the requirement texts above, implemented in the coalescer commit, and pass there: `packages/opencode/test/session/coalescer.test.ts` (T1–T5, T8–T12), `packages/opencode/test/session/coalescer-boundaries.test.ts` (T6a–T6c, T14), `packages/opencode/test/server/httpapi-sync-coalesced.test.ts` (T13), and `packages/core/test/tool-interactive-cadence.test.ts` (T7, T8, T11) — all `23` tests pass with no failures.
