@@ -85,7 +85,7 @@ loader channels and are not part of the V2 discovery (implemented).
 | `plugins` | array of string \| `{package, options?}` | none | implemented | Ordered package plugin load list |
 | `providers.<id>` | object | none | implemented | Provider overrides (see below) |
 | `experimental.policies` | statement array | none | implemented | Resource policies (see below) |
-| `experimental.event.part_coalesce_ms` | non-negative int (ms) | `250` | spec-only | Durable snapshot coalescing interval: the V2 tool-progress cadence and the V1 snapshot lanes (authored through the V1 experimental block; the V2 runtime resolves the value through the `OPENCODE_EVENT_PART_COALESCE_MS` env override via the flag module; `0` disables coalescing; see event-coalescing) |
+| `experimental.event.part_coalesce_ms` | non-negative int (ms) | `250` | implemented | Durable snapshot coalescing interval: the V2 tool-progress cadence and the V1 snapshot lanes (authored through the V1 experimental block; the V2 runtime resolves the value through the `OPENCODE_EVENT_PART_COALESCE_MS` env override via the flag module; `0` disables coalescing; see event-coalescing) |
 
 ### Agents (`agents.<name>`)
 
