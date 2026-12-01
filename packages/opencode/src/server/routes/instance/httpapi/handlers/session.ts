@@ -407,7 +407,9 @@ export const sessionHandlers = HttpApiBuilder.group(InstanceHttpApi, "session", 
       ) {
         return yield* new HttpApiError.BadRequest({})
       }
-      return yield* session.updatePart(payload)
+      // Terminal lane: an explicit client write must reach the durable log
+      // promptly (specs/event-coalescing.md, Usage constraints).
+      return yield* session.updatePart(payload, { lane: "terminal" })
     })
 
     return handlers

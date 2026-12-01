@@ -264,6 +264,34 @@ describe("Config", () => {
     ),
   )
 
+  it.live("migrates the v1 experimental event block into v2 configuration", () =>
+    Effect.acquireRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          // `autoshare` is a v1-only key, so the file takes the v1 decode and
+          // migrate path; `experimental.event` must survive it (specs/event-coalescing.md).
+          const file = path.join(tmp.path, "opencode.json")
+          yield* Effect.promise(() =>
+            fs.writeFile(
+              file,
+              JSON.stringify({ autoshare: true, experimental: { event: { part_coalesce_ms: 120 } } }),
+            ),
+          )
+
+          return yield* Effect.gen(function* () {
+            const config = yield* Config.Service
+            const documents = (yield* config.entries()).filter((entry) => entry.type === "document")
+            expect(documents[0]?.info.experimental?.event?.part_coalesce_ms).toBe(120)
+            expect(documents[0]?.info.share).toBe("auto")
+          }).pipe(Effect.provide(testLayer(tmp.path)))
+        }),
+      ),
+    ),
+  )
+
   it.live("loads supported scalar and resource configuration", () =>
     Effect.acquireRelease(
       Effect.promise(() => tmpdir()),

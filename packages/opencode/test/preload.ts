@@ -86,6 +86,12 @@ delete process.env["OTEL_RESOURCE_ATTRIBUTES"]
 // Use in-memory sqlite
 process.env["OPENCODE_DB"] = ":memory:"
 
+// Baseline the suite on the legacy immediate-publication behavior
+// (specs/event-coalescing.md R3.3: a zero coalescing interval disables
+// coalescing). Tests that exercise coalescing override this variable for
+// their body and restore it afterwards.
+process.env["OPENCODE_EVENT_PART_COALESCE_MS"] = "0"
+
 // Now safe to import from src/
 const { initProjectors } = await import("../src/server/projectors")
 

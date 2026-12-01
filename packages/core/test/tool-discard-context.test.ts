@@ -173,7 +173,10 @@ describe("DiscardContextTool", () => {
 
       for (const input of [{ ids: [] }, { ids: ["ghost-1", "ghost-2"] }]) {
         const settled = yield* settleTool(registry, call(input))
-        const line = settled.result.type === "text" ? settled.result.value : ""
+        // ToolResultValue's `type` field is not a TS discriminant; the runtime
+        // contract for `type: "text"` is a string value.
+        const line =
+          settled.result.type === "text" && typeof settled.result.value === "string" ? settled.result.value : ""
         expect(line.length).toBeGreaterThan(0)
         expect(line).toContain("succeeded")
         expect(line).toContain("marked 0 parts")

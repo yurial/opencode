@@ -1,6 +1,8 @@
 export * as InteractiveJobs from "./store"
 
 import { Context, Deferred, Duration, Effect, Exit, Layer, Schema, Stream } from "effect"
+import { eventPartCoalesceMs } from "../../flag/flag"
+import { EventCoalescing } from "../../observability/event-coalescing"
 import { Config } from "../../config"
 import { makeLocationNode } from "../../effect/app-node"
 import { Location } from "../../location"
@@ -302,6 +304,19 @@ const layer = Layer.effect(
       return Config.latest(entries, "shell") ?? defaultShell()
     })
 
+    /**
+     * Effective coalescing interval for the progress cadence
+     * (specs/event-coalescing.md, R2.1/R3.1): resolved through the flag module
+     * so the V2 runtime shares one value with the V1 snapshot lanes — the
+     * `OPENCODE_EVENT_PART_COALESCE_MS` environment override wins over the
+     * `experimental.event.part_coalesce_ms` config value; `0` publishes every
+     * wake (legacy behavior, R3.3).
+     */
+    const progressIntervalMs = Effect.fn("InteractiveJobs.progressIntervalMs")(function* () {
+      const entries = yield* config.entries().pipe(Effect.catch(() => Effect.succeed([] as Config.Entry[])))
+      return eventPartCoalesceMs(Config.latest(entries, "experimental")?.event?.part_coalesce_ms)
+    })
+
     const outputLimits = Effect.fn("InteractiveJobs.outputLimits")(function* () {
       const entries = yield* config.entries().pipe(Effect.catch(() => Effect.succeed([] as Config.Entry[])))
       const limits = Config.latest(entries, "tool_output")
@@ -539,7 +554,7 @@ const layer = Layer.effect(
       onProgress: WaitRequest["onProgress"],
     ) {
       const limits = yield* outputLimits()
-      const quietMs = (yield* governor.budgets()).quietWindowMs
+      const intervalMs = yield* progressIntervalMs()
       const deadline = Date.now() + deadlineMs
       let lastPublish = 0
       while (true) {
@@ -567,8 +582,13 @@ const layer = Layer.effect(
           return { _tag: "deadline", chunk: fresh } satisfies Boundary
         }
         if (woke !== "activity") return yield* terminalBoundary(live, limits)
-        // at most one progress publish per quiet window during long waits (spec R17)
-        if (Date.now() - lastPublish < quietMs) continue
+        // at most one interim progress publish per coalescing interval during
+        // long waits (specs/event-coalescing.md R2.1; unifies tool-interactive
+        // R17's per-quiet-window cap with the V1 snapshot lanes)
+        if (Date.now() - lastPublish < intervalMs) {
+          if (onProgress) EventCoalescing.record(EventCoalescing.TOOL_PROGRESS, "coalesced")
+          continue
+        }
         lastPublish = Date.now()
         const interim = yield* slicePending(live, limits)
         if (interim.text !== "" && !interim.cut) yield* publishProgress(onProgress, live, "running", interim.text)
@@ -668,7 +688,13 @@ const layer = Layer.effect(
       output: string,
     ) =>
       onProgress
-        ? onProgress({ jobID: live.id, status, cursor: live.cursor, tail: tailLines(output) }).pipe(Effect.ignore)
+        ? Effect.gen(function* () {
+            EventCoalescing.record(EventCoalescing.TOOL_PROGRESS, "published")
+            EventCoalescing.record(EventCoalescing.TOOL_PROGRESS, "flushed")
+            yield* onProgress({ jobID: live.id, status, cursor: live.cursor, tail: tailLines(output) }).pipe(
+              Effect.ignore,
+            )
+          })
         : Effect.void
 
     // -- operations -------------------------------------------------------------

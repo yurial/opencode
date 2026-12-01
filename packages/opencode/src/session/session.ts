@@ -29,6 +29,7 @@ import type { SQL } from "drizzle-orm"
 import { PartTable, SessionTable } from "@opencode-ai/core/session/sql"
 import { ProjectTable } from "@opencode-ai/core/project/sql"
 import { MessageV2 } from "./message-v2"
+import { EventCoalescer } from "./coalescer"
 import type { InstanceContext } from "../project/instance-context"
 import { InstanceState } from "@/effect/instance-state"
 import { Snapshot } from "@/snapshot"
@@ -448,15 +449,47 @@ export interface Interface {
   readonly messages: (input: { sessionID: SessionID; limit?: number }) => Effect.Effect<SessionV1.WithParts[], NotFound>
   readonly children: (parentID: SessionID) => Effect.Effect<Info[]>
   readonly remove: (sessionID: SessionID) => Effect.Effect<void, NotFound>
-  readonly updateMessage: <T extends SessionV1.Info>(msg: T) => Effect.Effect<T>
+  /**
+   * Publishes one `message.updated.1` durable snapshot for `msg` through the
+   * snapshot coalescer (specs/event-coalescing.md). With coalescing enabled
+   * (default) the row is committed by the lane timer of `options.lane` —
+   * last-wins per message id; with `experimental.event.part_coalesce_ms`
+   * resolved to zero it commits immediately (legacy behavior). Returns the
+   * input message unchanged and without waiting for the durable commit
+   * unless the resolved interval is zero.
+   */
+  readonly updateMessage: <T extends SessionV1.Info>(
+    msg: T,
+    options?: EventCoalescer.UpdateOptions,
+  ) => Effect.Effect<T>
   readonly removeMessage: (input: { sessionID: SessionID; messageID: MessageID }) => Effect.Effect<MessageID>
   readonly removePart: (input: { sessionID: SessionID; messageID: MessageID; partID: PartID }) => Effect.Effect<PartID>
+  /**
+   * Reads one part for the in-process read-modify-write cycle. Observes the
+   * coalescer's pending overlay first (specs/event-coalescing.md, R1.6): a
+   * not-yet-flushed snapshot for `partID` matching `sessionID`/`messageID` is
+   * returned ahead of the projected tables, so an update built from this read
+   * retains every field changed by coalesced updates. HTTP reads, message
+   * pages, and history queries do NOT go through this method and observe the
+   * projected tables as before. Returns `undefined` when the part is neither
+   * pending nor projected.
+   */
   readonly getPart: (input: {
     sessionID: SessionID
     messageID: MessageID
     partID: PartID
   }) => Effect.Effect<SessionV1.Part | undefined>
-  readonly updatePart: <T extends SessionV1.Part>(part: T) => Effect.Effect<T>
+  /**
+   * Publishes one `message.part.updated.1` durable snapshot for `part`
+   * through the snapshot coalescer (specs/event-coalescing.md). Same lane
+   * contract as `updateMessage`: last-wins per part id, terminal snapshots
+   * committed within the terminal boundary delay, immediate commit when the
+   * resolved interval is zero. Returns the input part unchanged.
+   */
+  readonly updatePart: <T extends SessionV1.Part>(
+    part: T,
+    options?: EventCoalescer.UpdateOptions,
+  ) => Effect.Effect<T>
   readonly updatePartDelta: (input: {
     sessionID: SessionID
     messageID: MessageID
@@ -486,7 +519,7 @@ export type Patch = Omit<Partial<Info>, "time" | "share" | "summary" | "revert" 
 const layer: Layer.Layer<
   Service,
   never,
-  BackgroundJob.Service | RuntimeFlags.Service | Database.Service | EventV2Bridge.Service
+  BackgroundJob.Service | RuntimeFlags.Service | Database.Service | EventV2Bridge.Service | EventCoalescer.Service
 > = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -495,6 +528,7 @@ const layer: Layer.Layer<
     const background = yield* BackgroundJob.Service
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
+    const coalescer = yield* EventCoalescer.Service
 
     const createNext = Effect.fn("Session.createNext")(function* (input: {
       id?: SessionID
@@ -619,6 +653,12 @@ const layer: Layer.Layer<
           yield* remove(child.id)
         }
 
+        // The aggregate is being deleted: pending snapshots of this session
+        // must not flush afterwards and resurrect rows (specs/event-coalescing.md).
+        // Best-effort: `remove` also runs without an instance context, where
+        // no coalescer state exists and the owning instance's disposal
+        // finalizer already flushed or dropped what was pending.
+        yield* coalescer.discardSession(sessionID).pipe(Effect.catchCause(() => Effect.void))
         yield* events.publish(SessionV1.Event.Deleted, { sessionID, info: session })
         yield* events.remove(sessionID)
       } catch (error) {
@@ -626,23 +666,21 @@ const layer: Layer.Layer<
       }
     })
 
-    const updateMessage = <T extends SessionV1.Info>(msg: T): Effect.Effect<T> =>
+    const updateMessage = <T extends SessionV1.Info>(msg: T, options?: EventCoalescer.UpdateOptions): Effect.Effect<T> =>
       Effect.gen(function* () {
-        yield* events.publish(SessionV1.Event.MessageUpdated, { sessionID: msg.sessionID, info: msg })
+        yield* coalescer.submitMessage(msg, options?.lane ?? "intermediate")
         return msg
       }).pipe(Effect.withSpan("Session.updateMessage"))
 
-    const updatePart = <T extends SessionV1.Part>(part: T): Effect.Effect<T> =>
+    const updatePart = <T extends SessionV1.Part>(part: T, options?: EventCoalescer.UpdateOptions): Effect.Effect<T> =>
       Effect.gen(function* () {
-        yield* events.publish(SessionV1.Event.PartUpdated, {
-          sessionID: part.sessionID,
-          part: structuredClone(part),
-          time: Date.now(),
-        })
+        yield* coalescer.submitPart(part, options?.lane ?? "intermediate")
         return part
       }).pipe(Effect.withSpan("Session.updatePart"))
 
     const getPart: Interface["getPart"] = Effect.fn("Session.getPart")(function* (input) {
+      const pending = yield* coalescer.peekPart(input)
+      if (pending) return pending
       const row = yield* db
         .select()
         .from(PartTable)
@@ -854,6 +892,9 @@ const layer: Layer.Layer<
       sessionID: SessionID
       messageID: MessageID
     }) {
+      // Discard before publishing so no flush can ever land a snapshot row
+      // behind the removal row (specs/event-coalescing.md R1.4).
+      yield* coalescer.discardMessage(input.messageID, input.sessionID)
       yield* events.publish(SessionV1.Event.MessageRemoved, {
         sessionID: input.sessionID,
         messageID: input.messageID,
@@ -866,6 +907,9 @@ const layer: Layer.Layer<
       messageID: MessageID
       partID: PartID
     }) {
+      // Discard before publishing so no flush can ever land a snapshot row
+      // behind the removal row (specs/event-coalescing.md R1.4).
+      yield* coalescer.discardPart(input.partID)
       yield* events.publish(SessionV1.Event.PartRemoved, {
         sessionID: input.sessionID,
         messageID: input.messageID,
@@ -1010,7 +1054,7 @@ function listByProject(
 export const node = LayerNode.make({
   service: Service,
   layer: layer,
-  deps: [BackgroundJob.node, RuntimeFlags.node, Database.node, EventV2Bridge.node],
+  deps: [BackgroundJob.node, RuntimeFlags.node, Database.node, EventV2Bridge.node, EventCoalescer.node],
 })
 
 export * as Session from "./session"

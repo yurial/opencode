@@ -123,7 +123,9 @@ const layer = Layer.effect(
       if (!target || target.info.role !== "user") return
       const msgDiffs = yield* computeDiff({ messages })
       target.info.summary = { ...target.info.summary, diffs: msgDiffs }
-      yield* sessions.updateMessage(target.info)
+      // Terminal lane: the summary flag feeds the loop's overflow check; a
+      // pending write widens the window for duplicate compaction triggers.
+      yield* sessions.updateMessage(target.info, { lane: "terminal" })
     })
 
     const diff = Effect.fn("SessionSummary.diff")(function* (input: { sessionID: SessionID; messageID?: MessageID }) {

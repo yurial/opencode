@@ -185,6 +185,16 @@ export const Info = Schema.Struct({
       mcp_timeout: Schema.optional(PositiveInt).annotate({
         description: "Timeout in milliseconds for model context protocol (MCP) requests",
       }),
+      event: Schema.optional(
+        Schema.Struct({
+          part_coalesce_ms: Schema.optional(NonNegativeInt).annotate({
+            description:
+              "Coalescing interval in milliseconds for durable part/message snapshot publication and the V2 tool-progress cadence; 0 disables coalescing. Environment override: OPENCODE_EVENT_PART_COALESCE_MS.",
+          }),
+        }),
+      ).annotate({
+        description: "Durable event log publication settings",
+      }),
       policies: Schema.optional(Schema.mutable(Schema.Array(ConfigExperimental.Policy))).annotate({
         description: "Policy statements applied to supported resources, such as provider access",
       }),

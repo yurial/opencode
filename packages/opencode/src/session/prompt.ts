@@ -8,6 +8,7 @@ import { MessageV2 } from "./message-v2"
 import { DiscardContext } from "./discard-context"
 import { SessionRevert } from "./revert"
 import { Session } from "./session"
+import { EventCoalescer } from "./coalescer"
 import { Agent } from "../agent/agent"
 import { Provider } from "@/provider/provider"
 
@@ -159,6 +160,7 @@ const layer = Layer.effect(
   Effect.gen(function* () {
     const status = yield* SessionStatus.Service
     const sessions = yield* Session.Service
+    const coalescer = yield* EventCoalescer.Service
     const agents = yield* Agent.Service
     const provider = yield* Provider.Service
     const processor = yield* SessionProcessor.Service
@@ -406,18 +408,21 @@ const layer = Layer.effect(
               taskAbort.abort()
               assistantMessage.finish = "tool-calls"
               assistantMessage.time.completed = Date.now()
-              yield* sessions.updateMessage(assistantMessage)
+              yield* sessions.updateMessage(assistantMessage, { lane: "terminal" })
               if (part.state.status === "running") {
-                yield* sessions.updatePart({
-                  ...part,
-                  state: {
-                    status: "error",
-                    error: "Cancelled",
-                    time: { start: part.state.time.start, end: Date.now() },
-                    metadata: part.state.metadata,
-                    input: part.state.input,
-                  },
-                } satisfies SessionV1.ToolPart)
+                yield* sessions.updatePart(
+                  {
+                    ...part,
+                    state: {
+                      status: "error",
+                      error: "Cancelled",
+                      time: { start: part.state.time.start, end: Date.now() },
+                      metadata: part.state.metadata,
+                      input: part.state.input,
+                    },
+                  } satisfies SessionV1.ToolPart,
+                  { lane: "terminal" },
+                )
               }
             }),
           ),
@@ -438,37 +443,43 @@ const layer = Layer.effect(
 
       assistantMessage.finish = "tool-calls"
       assistantMessage.time.completed = Date.now()
-      yield* sessions.updateMessage(assistantMessage)
+      yield* sessions.updateMessage(assistantMessage, { lane: "terminal" })
 
       if (result && part.state.status === "running") {
-        yield* sessions.updatePart({
-          ...part,
-          state: {
-            status: "completed",
-            input: part.state.input,
-            title: result.title,
-            metadata: result.metadata,
-            output: result.output,
-            attachments,
-            time: { ...part.state.time, end: Date.now() },
-          },
-        } satisfies SessionV1.ToolPart)
+        yield* sessions.updatePart(
+          {
+            ...part,
+            state: {
+              status: "completed",
+              input: part.state.input,
+              title: result.title,
+              metadata: result.metadata,
+              output: result.output,
+              attachments,
+              time: { ...part.state.time, end: Date.now() },
+            },
+          } satisfies SessionV1.ToolPart,
+          { lane: "terminal" },
+        )
       }
 
       if (!result) {
-        yield* sessions.updatePart({
-          ...part,
-          state: {
-            status: "error",
-            error: error ? `Tool execution failed: ${error.message}` : "Tool execution failed",
-            time: {
-              start: part.state.status === "running" ? part.state.time.start : Date.now(),
-              end: Date.now(),
+        yield* sessions.updatePart(
+          {
+            ...part,
+            state: {
+              status: "error",
+              error: error ? `Tool execution failed: ${error.message}` : "Tool execution failed",
+              time: {
+                start: part.state.status === "running" ? part.state.time.start : Date.now(),
+                end: Date.now(),
+              },
+              metadata: part.state.status === "pending" ? undefined : part.state.metadata,
+              input: part.state.input,
             },
-            metadata: part.state.status === "pending" ? undefined : part.state.metadata,
-            input: part.state.input,
-          },
-        } satisfies SessionV1.ToolPart)
+          } satisfies SessionV1.ToolPart,
+          { lane: "terminal" },
+        )
       }
 
       if (!task.command) return
@@ -481,15 +492,18 @@ const layer = Layer.effect(
         agent: lastUser.agent,
         model: lastUser.model,
       }
-      yield* sessions.updateMessage(summaryUserMsg)
-      yield* sessions.updatePart({
-        id: PartID.ascending(),
-        messageID: summaryUserMsg.id,
-        sessionID,
-        type: "text",
-        text: "Summarize the task tool output above and continue with your task.",
-        synthetic: true,
-      } satisfies SessionV1.TextPart)
+      yield* sessions.updateMessage(summaryUserMsg, { lane: "terminal" })
+      yield* sessions.updatePart(
+        {
+          id: PartID.ascending(),
+          messageID: summaryUserMsg.id,
+          sessionID,
+          type: "text",
+          text: "Summarize the task tool output above and continue with your task.",
+          synthetic: true,
+        } satisfies SessionV1.TextPart,
+        { lane: "terminal" },
+      )
     })
 
     const shellImpl = Effect.fn("SessionPrompt.shellImpl")(function* (input: ShellInput, ready?: Latch.Latch) {
@@ -577,7 +591,7 @@ const layer = Layer.effect(
               const completed = Date.now()
               if (!msg.time.completed) {
                 msg.time.completed = completed
-                yield* sessions.updateMessage(msg)
+                yield* sessions.updateMessage(msg, { lane: "terminal" })
               }
               if (part.state.status === "running") {
                 part.state = {
@@ -588,7 +602,7 @@ const layer = Layer.effect(
                   metadata: { output },
                   output,
                 }
-                yield* sessions.updatePart(part)
+                yield* sessions.updatePart(part, { lane: "terminal" })
               }
             }),
           )
@@ -1188,8 +1202,8 @@ const layer = Layer.effect(
         })
       }
 
-      yield* sessions.updateMessage(info)
-      for (const part of parts) yield* sessions.updatePart(part)
+      yield* sessions.updateMessage(info, { lane: "terminal" })
+      for (const part of parts) yield* sessions.updatePart(part, { lane: "terminal" })
 
       return { info, parts }
     }, Effect.scoped)
@@ -1231,6 +1245,12 @@ const layer = Layer.effect(
         const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
 
         while (true) {
+          // Flush boundary (specs/event-coalescing.md): every loop iteration
+          // reloads history from the projections, so pending snapshots of the
+          // admission writes (user message) and of the previous iteration
+          // (assistant rows, tool results, subtask/compaction parts) must be
+          // committed before the reload.
+          yield* coalescer.flush()
           yield* status.set(sessionID, { type: "busy" })
           yield* Effect.logInfo("loop", { "session.id": sessionID, step })
 
@@ -1353,7 +1373,7 @@ const layer = Layer.effect(
               aborted: true,
             })
             msg.time.completed = Date.now()
-            yield* sessions.updateMessage(msg)
+            yield* sessions.updateMessage(msg, { lane: "terminal" })
           })
 
           const handle = yield* processor
@@ -1792,6 +1812,7 @@ export const node = LayerNode.make({
   deps: [
     SessionStatus.node,
     Session.node,
+    EventCoalescer.node,
     Agent.node,
     Provider.node,
     SessionProcessor.node,

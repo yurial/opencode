@@ -1,5 +1,36 @@
 # TODO
 
+## issue-perf-sessions (durable snapshot coalescing) — follow-ups
+
+- **Maintenance/compaction существующего 4.5 ГБ event-лога**: коалесинг замедляет только
+  рост новых строк; существующие базы не уменьшаются (non-goal спеки
+  `specs/event-coalescing.md`). Нужна отдельная задача на prune/VACUUM вне sync-режима —
+  требует дизайна (см. event-retention R1/R4/R9: pruning остаётся единственным
+  источником дыр в последовательностях).
+- **Интервал читается при создании коалесера инстанса** (разрешение
+  `experimental.event.part_coalesce_ms` / `OPENCODE_EVENT_PART_COALESCE_MS` в
+  `EventCoalescer.state`): смена ключа конфига на живом инстансе подействует только
+  после reload инстанса. V2-сторона (interactive store) перечитывает значение на каждый
+  `settleWait` — асимметрия осознанная; для V1 ленивое перечитывание на каждый
+  `updatePart` требует пересмотра armed-таймеров.
+- **Метрики-цикл инстанс-локальный**: цикл логирования (`EventCoalescing.loop`,
+  60с при активности) форкается в scope каждого инстанса коалесера; счётчики
+  process-global, поэтому в multi-instance процессе строка метрик дублируется на
+  инстанс. Приемлемо до появления наблюдаемости-стека (I5 запрещает новую).
+- **Doom-loop детекция читает проекции** (`processor.ts` tool-call, `MessageV2.parts`):
+  pending-снимки текущего шага невидимы в проекции до флаша, поэтому эвристика
+  детекции цикла одинаковых вызовов ослабевает внутри окна коалесинга (~250мс).
+  Спекой не покрывается; при необходимости — читать через pending-оверлей.
+- **Тестовый baseline**: `packages/opencode/test/preload.ts` ставит
+  `OPENCODE_EVENT_PART_COALESCE_MS=0` (legacy immediate-режим, R3.3) для всего набора;
+  коалесинг покрывается специализированными тестами (`test/session/coalescer*.test.ts`,
+  `test/server/httpapi-sync-coalesced.test.ts`, `packages/core/test/tool-interactive-cadence.test.ts`),
+  которые переопределяют переменную локально.
+- **Предсуществующие флейки полного прогона opencode** (воспроизводятся и на базовом
+  коммите ветки, изолированно проходят): `tool.write > sets file permissions`
+  (umask-зависимый chmod) и `HttpApi CORS > uses custom CORS origins` (под нагрузкой
+  `test/server/`). К коалесингу отношения не имеют.
+
 ## attach-directory (attach-directory)
 
 - **Локализованные копии документации не обновлялись**: правки о directory по умолчанию

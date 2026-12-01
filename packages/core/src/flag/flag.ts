@@ -5,6 +5,40 @@ export function truthy(key: string) {
   return value === "true" || value === "1"
 }
 
+/**
+ * Default durable snapshot coalescing interval in milliseconds
+ * (specs/event-coalescing.md, Configuration, DEVIATIONS.md D1).
+ */
+export const EVENT_PART_COALESCE_MS_DEFAULT = 250
+
+const parseNonNegativeInt = (raw: string | undefined): number | undefined => {
+  if (raw === undefined || raw === "") return undefined
+  const value = Number(raw)
+  return Number.isInteger(value) && value >= 0 ? value : undefined
+}
+
+/**
+ * Effective durable snapshot coalescing interval (specs/event-coalescing.md,
+ * R3.1–R3.3): the `OPENCODE_EVENT_PART_COALESCE_MS` environment override wins
+ * over the `experimental.event.part_coalesce_ms` config value, which wins
+ * over {@link EVENT_PART_COALESCE_MS_DEFAULT}. One resolved value governs the
+ * V1 lane windows and the V2 Tool.Progress cadence alike.
+ *
+ * - `configValue` must be a non-negative integer number or undefined; other
+ *   values are ignored like an unset key (the config schema rejects them
+ *   earlier anyway).
+ * - A resolved value of `0` disables coalescing entirely — immediate
+ *   pass-through publication (R3.3).
+ * - Read at call time: tests, the CLI, and external tooling set the env var
+ *   at runtime.
+ */
+export function eventPartCoalesceMs(configValue?: number): number {
+  const envValue = parseNonNegativeInt(process.env["OPENCODE_EVENT_PART_COALESCE_MS"])
+  if (envValue !== undefined) return envValue
+  if (configValue !== undefined && Number.isInteger(configValue) && configValue >= 0) return configValue
+  return EVENT_PART_COALESCE_MS_DEFAULT
+}
+
 const copy = process.env["OPENCODE_EXPERIMENTAL_DISABLE_COPY_ON_SELECT"]
 const fff = process.env["OPENCODE_DISABLE_FFF"]
 
