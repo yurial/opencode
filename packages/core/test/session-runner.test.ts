@@ -84,6 +84,7 @@ import { Location } from "@opencode/core/location"
 import { Provider } from "@opencode/core/provider"
 import {
   Cause,
+  Clock,
   Context,
   DateTime,
   Deferred,
@@ -8797,5 +8798,58 @@ describe("SessionRunnerLLM", () => {
           JSON.stringify(item.content).includes("web_search_call"),
       ),
     ).toBe(false)
+  })
+})
+
+describe("prime-time", () => {
+  const primeTimeError = (opensAt?: number) =>
+    new SessionRunnerModel.ModelPrimeTimeError({
+      providerID: Provider.ID.make("test"),
+      modelID: Model.ID.make("prime-time-model"),
+      ...(opensAt === undefined ? {} : { opensAt }),
+    })
+
+  scenario("waits for a primeTimeRetry model's window and runs the step when it opens", function* (s) {
+    const now = yield* Clock.currentTimeMillis
+    let blocked = true
+    s.modelResolveHook = Effect.suspend(() =>
+      blocked
+        ? primeTimeError(now + 60_000)
+        : Effect.void,
+    )
+    yield* s.llm.push(TestLLM.text("after the window", "text-prime-time"))
+
+    const notices: Array<Record<string, unknown>> = []
+    yield* s.bus.subscribe(SessionEvent.Synthetic).pipe(
+      Stream.filter((event) => event.data.sessionID === sessionID),
+      Stream.runForEach((event) =>
+        Effect.sync(() => {
+          notices.push(event.data as Record<string, unknown>)
+          blocked = false
+        }),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    )
+
+    const run = yield* Effect.forkChild(s.runPrompt("hello"))
+    yield* TestClock.adjust("1 hour")
+    yield* Fiber.join(run)
+
+    // The first resolution woke with one durable notice naming the window end; the next one ran the step.
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ description: "prime-time", metadata: { opensAt: now + 60_000 } })
+    expect(s.requests).toHaveLength(1)
+    expect(requireAssistant(yield* s.context).content).toMatchObject([{ type: "text", text: "after the window" }])
+  })
+
+  scenario("fails terminally when the model does not ask to wait", function* (s) {
+    s.modelResolveHook = primeTimeError()
+    yield* s.admit("hello")
+
+    const exit = yield* s.resume.pipe(Effect.exit)
+
+    expect(Exit.isFailure(exit)).toBe(true)
+    if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBeInstanceOf(SessionRunnerModel.ModelPrimeTimeError)
+    expect(s.requests).toHaveLength(0)
   })
 })

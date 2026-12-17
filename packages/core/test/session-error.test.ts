@@ -5,6 +5,7 @@ import { ID } from "@opencode/core/model"
 import { ModelResolver } from "@opencode/core/model-resolver"
 import { Provider } from "@opencode/core/provider"
 import { Tool } from "@opencode/schema/tool"
+import { SessionRunnerModel } from "@opencode/core/session/runner/model"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Effect } from "effect"
 import { httpFailure } from "./fixture/provider-failure"
@@ -520,5 +521,25 @@ describe("toSessionError", () => {
         }),
       ).isRetryable,
     ).toBeTrue()
+  })
+})
+
+describe("toSessionError prime-time", () => {
+  const primeTime = (opensAt?: number) =>
+    new SessionRunnerModel.ModelPrimeTimeError({
+      providerID: Provider.ID.make("test"),
+      modelID: ID.make("m"),
+      ...(opensAt === undefined ? {} : { opensAt }),
+    })
+
+  test("types the window block apart from routing failures and carries the retry delay", () => {
+    const error = toSessionError(primeTime(Date.now() + 1_800_000))
+    expect(error.type).toBe("provider.prime-time")
+    expect(error.message).toContain("prime-time window")
+    expect(error.retryAfterMs).toBeGreaterThan(0)
+    expect(toSessionError(primeTime())).toEqual({
+      type: "provider.prime-time",
+      message: expect.any(String),
+    })
   })
 })
