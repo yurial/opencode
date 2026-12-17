@@ -253,6 +253,10 @@ function overlay(
     if (config.capabilities !== undefined)
       model.capabilities = Model.mergeCapabilities(config.capabilities, model.capabilities)
     if (config.limit !== undefined) model.limit = { ...model.limit, ...config.limit }
+    if (config.primeTimeStart !== undefined) model.primeTimeStart = config.primeTimeStart
+    if (config.primeTimeEnd !== undefined) model.primeTimeEnd = config.primeTimeEnd
+    if (config.primeTimeDay !== undefined) model.primeTimeDay = [...config.primeTimeDay]
+    if (config.primeTimeRetry !== undefined) model.primeTimeRetry = config.primeTimeRetry
   })
   // Variants are spelled for the final package, which the update above normalizes from `aisdk:*`.
   models.update(providerID, id, (model) => {

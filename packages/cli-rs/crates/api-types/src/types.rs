@@ -255,6 +255,8 @@ pub struct ProviderTls {
     pub passphrase: Option<String>,
 }
 
+string_type!(ProviderTimezone, "`Provider.Timezone`");
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ProviderSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -273,6 +275,8 @@ pub struct ProviderSettings {
     pub encoding: Option<ProviderEncoding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<ProviderTls>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<ProviderTimezone>,
     #[serde(flatten)]
     pub extra: IndexMap<String, serde_json::Value>,
 }
@@ -5928,6 +5932,19 @@ pub struct ModelInfoLimit {
     pub output: i64,
 }
 
+literal_enum! {
+/// `Model.PrimeTimeDay`
+ModelPrimeTimeDay {
+    Sun => "sun",
+    Mon => "mon",
+    Tue => "tue",
+    Wed => "wed",
+    Thu => "thu",
+    Fri => "fri",
+    Sat => "sat",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
     pub id: String,
@@ -5963,6 +5980,14 @@ pub struct ModelInfo {
     pub status: ModelInfoStatus,
     pub enabled: bool,
     pub limit: ModelInfoLimit,
+    #[serde(rename = "primeTimeStart", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_start: Option<String>,
+    #[serde(rename = "primeTimeEnd", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_end: Option<String>,
+    #[serde(rename = "primeTimeDay", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_day: Option<Vec<ModelPrimeTimeDay>>,
+    #[serde(rename = "primeTimeRetry", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_retry: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -13026,6 +13051,23 @@ pub struct MachineFileEntry {
 pub type ExperimentalMachineFileListOutput = Vec<MachineFileEntry>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalPrimeTimeState {
+    pub enabled: bool,
+}
+
+/// Output of `Client::experimental_prime_time_get`.
+pub type ExperimentalPrimeTimeGetOutput = ExperimentalPrimeTimeState;
+
+/// Input of `Client::experimental_prime_time_switch`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ExperimentalPrimeTimeSwitchInput {
+    pub enabled: bool,
+}
+
+/// Output of `Client::experimental_prime_time_switch`.
+pub type ExperimentalPrimeTimeSwitchOutput = ExperimentalPrimeTimeState;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct PushSettings {
     pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -14245,6 +14287,22 @@ pub struct ConfigEntryDocumentInfoToolOutput {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ConfigEntryDocumentInfoInteractive {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_jobs: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exchanges: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_window_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_timeout_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_timeout_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_spool_bytes: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ConfigEntryDocumentInfoMcp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<ExperimentalMcpAddInputConfigLocalTimeout>,
@@ -14491,6 +14549,8 @@ pub struct ConfigProviderSettings {
     pub encoding: Option<ProviderEncoding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<ProviderTls>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<ProviderTimezone>,
     #[serde(flatten)]
     pub extra: IndexMap<String, Option<serde_json::Value>>,
 }
@@ -14691,6 +14751,14 @@ pub struct ConfigEntryDocumentInfoProvidersValueModelsValue {
     pub headers: Option<IndexMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<IndexMap<String, serde_json::Value>>,
+    #[serde(rename = "primeTimeStart", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_start: Option<String>,
+    #[serde(rename = "primeTimeEnd", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_end: Option<String>,
+    #[serde(rename = "primeTimeDay", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_day: Option<Vec<ModelPrimeTimeDay>>,
+    #[serde(rename = "primeTimeRetry", default, skip_serializing_if = "Option::is_none")]
+    pub prime_time_retry: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<ConfigModelCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -15053,6 +15121,8 @@ pub struct ConfigEntryDocumentInfo {
     pub media: Option<ConfigEntryDocumentInfoMedia>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_output: Option<ConfigEntryDocumentInfoToolOutput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<ConfigEntryDocumentInfoInteractive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<ConfigEntryDocumentInfoMcp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

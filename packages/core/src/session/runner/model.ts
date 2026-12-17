@@ -3,13 +3,14 @@ export * as SessionRunnerModel from "./model.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import type { LanguageModel } from "@opencode/ai/effect"
 import { Model } from "@opencode/schema/model"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Clock, Context, Effect, Layer, Schema } from "effect"
 import type { SessionRequestKind } from "@opencode/plugin/effect/session"
 import { Agent } from "../../agent.js"
 import { Identity } from "../../identity.js"
 import { Integration } from "../../integration.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
+import { PrimeTime } from "../../prime-time.js"
 import { Provider } from "../../provider.js"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
@@ -35,7 +36,31 @@ export class ModelUnavailableError extends Schema.TaggedError<ModelUnavailableEr
     return `Model unavailable: ${this.providerID}/${this.modelID}`
   }
 }
-export type Error = ModelNotSelectedError | ModelUnavailableError | ModelResolver.Error
+
+/**
+ * The model's prime-time window blocks this request. `opensAt` names when the window opens; it is set only when the
+ * model asked to wait for it (`primeTimeRetry`) and the window ends, so a runner may sleep until then instead of
+ * failing. Without it the error is terminal.
+ */
+export class ModelPrimeTimeError extends Schema.TaggedError<ModelPrimeTimeError>()(
+  "SessionRunnerModel.ModelPrimeTimeError",
+  { providerID: Provider.ID, modelID: Model.ID, opensAt: Schema.Finite.pipe(Schema.optional) },
+) {
+  /** Milliseconds from now until the window opens; `undefined` when no wait was requested. */
+  get retryAfterMs(): number | undefined {
+    return this.opensAt === undefined ? undefined : Math.max(0, this.opensAt - Date.now())
+  }
+  override get message() {
+    const opens =
+      this.opensAt === undefined ? "" : ` It opens again at ${new Date(this.opensAt).toISOString()}.`
+    return `Model ${this.providerID}/${this.modelID} is in its prime-time window and cannot be used.${opens}`
+  }
+}
+export type Error =
+  | ModelNotSelectedError
+  | ModelUnavailableError
+  | ModelPrimeTimeError
+  | ModelResolver.Error
 export type Resolved = ModelResolver.Resolved
 
 export interface Interface {
@@ -122,10 +147,38 @@ const layer = Layer.effect(
       if (info) return { info, variant: undefined }
       return yield* new ModelNotSelectedError({ sessionID: session.id })
     })
+    // A configured prime-time window is a hard config restriction: it fails before any hook, credential or provider
+    // work. A primary request on a model that asked to wait (`primeTimeRetry`) fails with `opensAt` when the window
+    // ends, so the runner can sleep until it opens; other request kinds, a never-ending window and a model without the
+    // flag fail terminally.
+    const primeTime = Effect.fn("SessionRunnerModel.primeTime")(function* (info: Model.Info, kind: SessionRequestKind) {
+      if (!PrimeTime.isEnforced()) return
+      const { primeTimeStart, primeTimeEnd, primeTimeDay, primeTimeRetry } = info
+      if (primeTimeStart === undefined || primeTimeEnd === undefined || primeTimeDay === undefined || primeTimeDay.length === 0)
+        return
+      // Suffix-less bounds follow the provider's wall clock, so its timezone joins the window before the check. The
+      // clock comes from the Effect context, so a test clock decides "now" with everything else.
+      const now = new Date(yield* Clock.currentTimeMillis)
+      const provider = yield* providers.get(info.providerID)
+      const window = {
+        primeTimeStart,
+        primeTimeEnd,
+        primeTimeDay,
+        ...(provider?.settings?.timezone === undefined ? {} : { timezone: provider.settings.timezone }),
+      }
+      if (!PrimeTime.active(window, now)) return
+      const opensAt = kind === "primary" && primeTimeRetry === true ? PrimeTime.windowEnd(window, now) : undefined
+      return yield* new ModelPrimeTimeError({
+        providerID: info.providerID,
+        modelID: info.id,
+        ...(opensAt === undefined ? {} : { opensAt }),
+      })
+    })
     return Service.of({
       select,
       resolve: Effect.fn("SessionRunnerModel.resolve")(function* (session, available, request) {
         const selected = yield* select(session, available)
+        yield* primeTime(selected.info, request.kind)
         const ref = Model.Ref.make({
           providerID: selected.info.providerID,
           id: selected.info.id,

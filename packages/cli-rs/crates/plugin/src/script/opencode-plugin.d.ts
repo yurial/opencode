@@ -1443,6 +1443,14 @@ declare module "opencode:plugin" {
       max_lines?: number
       max_bytes?: number
     }
+    interactive?: {
+      max_jobs?: number
+      max_exchanges?: number
+      quiet_window_ms?: number
+      wait_timeout_ms?: number
+      default_timeout_ms?: number
+      max_spool_bytes?: number
+    }
     mcp?: {
       timeout?: {
         startup?: number
@@ -1572,6 +1580,10 @@ declare module "opencode:plugin" {
     settings?: ConfigModelSettings
     headers?: Record<string, string>
     body?: Record<string, unknown>
+    primeTimeStart?: string
+    primeTimeEnd?: string
+    primeTimeDay?: ModelPrimeTimeDay[]
+    primeTimeRetry?: boolean
     capabilities?: ConfigModelCapabilities
     variants?: Array<{
       id: string
@@ -1780,6 +1792,10 @@ declare module "opencode:plugin" {
     cursor: string | null
     truncated?: boolean | null
   }>
+
+  export type ExperimentalPrimeTimeState = {
+    enabled: boolean
+  }
 
   export type ExperimentalPushUpdated = _Event1<"experimental.push.updated", unknown>
 
@@ -2774,11 +2790,17 @@ declare module "opencode:plugin" {
       input?: number
       output: number
     }
+    primeTimeStart?: string
+    primeTimeEnd?: string
+    primeTimeDay?: ModelPrimeTimeDay[]
+    primeTimeRetry?: boolean
   }
 
   export type ModelMaxTokensField = "max_completion_tokens" | "max_tokens"
 
   export type ModelMediaInput = "assets" | "state" | "root"
+
+  export type ModelPrimeTimeDay = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat"
 
   export type ModelPromotion = {
     factor: number
@@ -5381,6 +5403,12 @@ declare module "opencode:plugin" {
           }
           title?: string | null
         }) => Promise<PersistentPtyInfo>
+      }
+      primeTime: {
+        get: (input?: {}) => Promise<ExperimentalPrimeTimeState>
+        switch: (input: {
+          enabled: boolean
+        }) => Promise<ExperimentalPrimeTimeState>
       }
       push: {
         device: {

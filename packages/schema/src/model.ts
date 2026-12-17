@@ -87,6 +87,50 @@ export const Overlays = {
   body: Schema.Record(Schema.String, Schema.Any).pipe(optional),
 }
 
+/**
+ * Weekdays a prime-time window applies to, named as models.dev spells them.
+ * The weekday of the current moment is taken on the window's own clock, so an
+ * overnight window needs both sides of midnight listed.
+ */
+export const PrimeTimeDay = Schema.Literals(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]).annotate({
+  identifier: "Model.PrimeTimeDay",
+})
+export type PrimeTimeDay = typeof PrimeTimeDay.Type
+
+/**
+ * Strict ISO 8601 time-of-day pattern with an optional zone designator:
+ * hours (`00`-`23`), minutes (`00`-`59`), optional seconds (`00`-`59`), and an
+ * optional suffix (`Z`, `±HH:MM`, `±HHmm`, or `±HH`; offset minutes `00`-`59`).
+ * The config schema rejects anything else at load time.
+ */
+export const ISO_TIME_OF_DAY = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(Z|[+-]\d{2}(?::?[0-5]\d)?)?$/u
+
+/**
+ * One parsed prime-time bound: wall-clock seconds-of-day in `[0, 86400)` and
+ * the explicit zone offset in minutes east of UTC, or `null` when the bound
+ * has no suffix.
+ */
+export interface PrimeTimeBound {
+  readonly secondsOfDay: number
+  readonly offsetMinutes: number | null
+}
+
+/**
+ * Parses an ISO 8601 time-of-day string into wall-clock seconds-of-day plus
+ * its zone designator. Returns `null` for anything malformed.
+ */
+export const parsePrimeTimeBound = (value: string): PrimeTimeBound | null => {
+  const match = ISO_TIME_OF_DAY.exec(value)
+  if (match === null) return null
+  const secondsOfDay = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] ?? "0")
+  const zone = match[4]
+  if (zone === undefined) return { secondsOfDay, offsetMinutes: null }
+  if (zone === "Z") return { secondsOfDay, offsetMinutes: 0 }
+  const digits = zone.slice(1).replace(":", "")
+  const totalMinutes = Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2).padEnd(2, "0"))
+  return { secondsOfDay, offsetMinutes: (zone[0] === "+" ? 1 : -1) * totalMinutes }
+}
+
 export interface Capabilities extends Schema.Schema.Type<typeof Capabilities> {}
 export const Capabilities = Schema.Struct({
   tools: Schema.Boolean,
@@ -198,6 +242,17 @@ export const Info = Schema.Struct({
     input: Schema.Int.pipe(optional),
     output: Schema.Int,
   }),
+  /**
+   * Experimental: may change without compatibility guarantees. The daily window during which the model must not be
+   * used. Active only when `primeTimeStart`, `primeTimeEnd` and a non-empty `primeTimeDay` are all present. Bounds are
+   * ISO 8601 times of day (`HH:MM[:SS]`) with an optional shared `Z`/`±HH:MM`/`±HHmm`/`±HH` suffix; suffix-less bounds
+   * follow the provider's `settings.timezone`, else the process clock.
+   */
+  primeTimeStart: Schema.String.pipe(optional),
+  primeTimeEnd: Schema.String.pipe(optional),
+  primeTimeDay: Schema.Array(PrimeTimeDay).pipe(optional),
+  /** When true, an active window fails retryably with the retry waiting for the window to open instead of terminal. */
+  primeTimeRetry: Schema.Boolean.pipe(optional),
 })
   .annotate({ identifier: "Model.Info" })
   .pipe(

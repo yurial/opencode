@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, FiberMap, Layer } from "effect"
 import { Database } from "../../database/database.js"
 import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
@@ -32,6 +32,7 @@ import { MediaLimit } from "../media-limit.js"
 import { ThinkingSignature } from "../thinking-signature.js"
 import { toSessionError } from "../to-session-error.js"
 import { DrainResult, reach, Service, type Interface, type Position } from "./index.js"
+import { SessionRunnerModel } from "./model.js"
 import { Snapshot } from "../../snapshot.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { aiClient } from "../../effect/app-node-platform.js"
@@ -50,6 +51,27 @@ const MAX_STEPS_PROMPT =
 
 const CONTINUE_AFTER_OUTPUT_LIMIT =
   "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
+
+/**
+ * Waits out a model's prime-time window: records a durable notice naming when the window opens, then sleeps until it.
+ * The wait runs where the retry waits run, outside the inbox lock, and stays interruptible, so a user stop or shutdown
+ * interrupts it like any other wait.
+ */
+const primeTimeWait = Effect.fn("SessionRunner.primeTimeWait")(function* (
+  bus: Bus.Interface,
+  sessionID: SessionSchema.ID,
+  error: SessionRunnerModel.ModelPrimeTimeError,
+  opensAt: number,
+) {
+  yield* bus.publish(SessionEvent.Synthetic, {
+    sessionID,
+    text: `${error.message} Waiting for the window to open.`,
+    description: "prime-time",
+    metadata: { opensAt },
+  })
+  const remaining = opensAt - (yield* Clock.currentTimeMillis)
+  yield* Effect.sleep(Duration.millis(Math.max(0, remaining)))
+})
 
 type DrainInput = Parameters<Interface["drain"]>[0]
 
@@ -256,7 +278,24 @@ const layer = Layer.effect(
       )
 
       while (true) {
-        const next = yield* advanceToStep()
+        const next = yield* advanceToStep().pipe(
+          Effect.catchTag("SessionRunnerModel.ModelPrimeTimeError", (error) => {
+            const { opensAt } = error
+            return opensAt === undefined
+              ? Effect.fail(error)
+              : Effect.gen(function* () {
+                  yield* primeTimeWait(bus, sessionID, error, opensAt)
+                  // The boundary that failed already consumed its input, so a fresh or between-turns position must
+                  // move into the turn it belongs to instead of re-entering an empty boundary and settling idle.
+                  if (at._tag !== "Continue") {
+                    at = { _tag: "Continue", step: 1 }
+                    step = 1
+                    entering = false
+                  }
+                  return yield* advanceToStep()
+                })
+          }),
+        )
         if (next._tag !== "Ready") return next
         hooked = false
         const continuing = yield* runStep(next.context, step, input.interruption, input.stopReason)
@@ -323,12 +362,20 @@ const layer = Layer.effect(
       let retryAttempt: number | undefined
       let compactedSinceStep = false
       while (true) {
-        // Reuse boundary preparation once; retries refresh context without delivering more input.
-        const checked =
-          initial ??
-          (yield* prepareContext(sessionID).pipe(
+        // Reuse boundary preparation once; retries refresh context without delivering more input. A model whose
+        // prime-time window began during the waits wakes at the window end and resolves again.
+        let checked: SessionContext.Loaded | undefined = initial
+        while (checked === undefined) {
+          checked = yield* prepareContext(sessionID).pipe(
             Effect.flatMap(retryAttempt === undefined ? loadContext : context.load),
-          ))
+            Effect.catchTag("SessionRunnerModel.ModelPrimeTimeError", (error) => {
+              const { opensAt } = error
+              return opensAt === undefined
+                ? Effect.fail(error)
+                : primeTimeWait(bus, sessionID, error, opensAt).pipe(Effect.as(undefined))
+            }),
+          )
+        }
         initial = undefined
         const checkedEstimate = SessionCompaction.estimatePrompt(checked)
         const compacted = yield* compaction.compact({ reason: "auto", context: checked, estimate: checkedEstimate })

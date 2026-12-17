@@ -2144,6 +2144,21 @@ pub fn experimental_machine_file_list(
     call
 }
 
+/// `GET /api/experimental/prime-time` (`primeTime.get`)
+pub fn experimental_prime_time_get() -> Call<ExperimentalPrimeTimeGetOutput> {
+    Call::new("GET", "/api/experimental/prime-time".to_owned(), Reply::Json, 200, &[400, 401])
+}
+
+/// `POST /api/experimental/prime-time/switch` (`primeTime.switch`)
+pub fn experimental_prime_time_switch(
+    input: &ExperimentalPrimeTimeSwitchInput,
+) -> Call<ExperimentalPrimeTimeSwitchOutput> {
+    let mut call = Call::new("POST", "/api/experimental/prime-time/switch".to_owned(), Reply::Json, 200, &[400, 401]);
+    call.object();
+    call.field("enabled", &input.enabled);
+    call
+}
+
 /// `GET /api/experimental/push` (`push.get`)
 pub fn experimental_push_get() -> Call<ExperimentalPushGetOutput> {
     Call::new("GET", "/api/experimental/push".to_owned(), Reply::Data, 200, &[400, 401])
@@ -3683,6 +3698,11 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         })()),
         "experimental.machine.file.list" => Some((|| {
             Ok(experimental_machine_file_list(&ExperimentalMachineFileListInput { path: field(input, "path")? }).cast())
+        })()),
+        "experimental.primeTime.get" => Some((|| Ok(experimental_prime_time_get().cast()))()),
+        "experimental.primeTime.switch" => Some((|| {
+            Ok(experimental_prime_time_switch(&ExperimentalPrimeTimeSwitchInput { enabled: field(input, "enabled")? })
+                .cast())
         })()),
         "experimental.push.get" => Some((|| Ok(experimental_push_get().cast()))()),
         "experimental.push.device.register" => Some((|| {

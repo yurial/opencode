@@ -2891,6 +2891,15 @@ export type ExperimentalMachineFileListOperation<E = never> = (
   input: ExperimentalMachineFileListInput,
 ) => Effect.Effect<ExperimentalMachineFileListOutput, E>
 
+export type ExperimentalPrimeTimeGetOutput = { readonly enabled: boolean }
+export type ExperimentalPrimeTimeGetOperation<E = never> = () => Effect.Effect<ExperimentalPrimeTimeGetOutput, E>
+
+export type ExperimentalPrimeTimeSwitchInput = { readonly enabled: boolean }
+export type ExperimentalPrimeTimeSwitchOutput = { readonly enabled: boolean }
+export type ExperimentalPrimeTimeSwitchOperation<E = never> = (
+  input: ExperimentalPrimeTimeSwitchInput,
+) => Effect.Effect<ExperimentalPrimeTimeSwitchOutput, E>
+
 export type ExperimentalPushGetOutput = Push.Info
 export type ExperimentalPushGetOperation<E = never> = () => Effect.Effect<ExperimentalPushGetOutput, E>
 
@@ -3083,6 +3092,10 @@ export interface ExperimentalApi<E = never> {
       readonly read: ExperimentalMachineFileReadOperation<E>
       readonly list: ExperimentalMachineFileListOperation<E>
     }
+  }
+  readonly primeTime: {
+    readonly get: ExperimentalPrimeTimeGetOperation<E>
+    readonly switch: ExperimentalPrimeTimeSwitchOperation<E>
   }
   readonly push: {
     readonly get: ExperimentalPushGetOperation<E>

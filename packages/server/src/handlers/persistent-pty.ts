@@ -23,6 +23,7 @@ import { authorizedRequest, singleSearchParam } from "../middleware/authorizatio
 import { makeArtifact } from "./artifact"
 import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
+import { makePrimeTime } from "./experimental/prime-time"
 import { makeAutomation } from "./automation"
 import { makeEnvSecret } from "./env-secret"
 import { makeJob } from "./job"
@@ -54,6 +55,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const browserTunnel = yield* makeBrowserTunnel
     const push = yield* makePush
     const envSecret = yield* makeEnvSecret
+    const primeTime = yield* makePrimeTime
 
     return handlers
       .handleRaw("media.get", (ctx) => mediaGet(ctx.params.hash, ctx.request))
@@ -109,6 +111,8 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("automation.resume", (ctx) => automation.resume(ctx.params.automationID))
       .handle("automation.run", (ctx) => automation.run(ctx.params.automationID))
       .handle("automation.delete", (ctx) => automation.remove(ctx.params.automationID))
+      .handle("primeTime.get", () => primeTime.get())
+      .handle("primeTime.switch", (ctx) => primeTime.switch(ctx.payload))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {

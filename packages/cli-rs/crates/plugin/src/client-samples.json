@@ -169,6 +169,8 @@
 "experimental.machine.file.ticket":{"path":"s0"},
 "experimental.machine.file.read":{"path":"s0","ticket":"s1"},
 "experimental.machine.file.list":{"path":"s0"},
+"experimental.primeTime.get":{},
+"experimental.primeTime.switch":{"enabled":true},
 "experimental.push.get":{},
 "experimental.push.device.register":{"deviceID":"s0","callbackURL":"s0","expiresAt":2,"publicKey":"s0","platform":"android","name":"s0","settings":{"default":"all"}},
 "experimental.push.device.remove":{"deviceID":"s0"},

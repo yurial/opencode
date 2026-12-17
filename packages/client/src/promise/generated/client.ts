@@ -329,6 +329,9 @@ import type {
   ExperimentalMachineFileReadOutput,
   ExperimentalMachineFileListInput,
   ExperimentalMachineFileListOutput,
+  ExperimentalPrimeTimeGetOutput,
+  ExperimentalPrimeTimeSwitchInput,
+  ExperimentalPrimeTimeSwitchOutput,
   ExperimentalPushGetOutput,
   ExperimentalPushDeviceRegisterInput,
   ExperimentalPushDeviceRegisterOutput,
@@ -2215,6 +2218,31 @@ export function make(options: ClientOptions) {
               requestOptions,
             ).then((value) => value.data),
         },
+      },
+      primeTime: {
+        get: (requestOptions?: RequestOptions) =>
+          request<ExperimentalPrimeTimeGetOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/prime-time`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        switch: (input: ExperimentalPrimeTimeSwitchInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalPrimeTimeSwitchOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/prime-time/switch`,
+              body: { enabled: input["enabled"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ),
       },
       push: {
         get: (requestOptions?: RequestOptions) =>

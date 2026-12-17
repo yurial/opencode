@@ -87,6 +87,33 @@ export const Tls = Schema.Struct({
 }).annotate({ identifier: "Provider.Tls" })
 export type Tls = typeof Tls.Type
 
+/** Explicit zone offsets accepted beside IANA names: `±HH:MM`, `±HHMM` or `±HH`. */
+const ZONE_OFFSET = /^[+-][0-5]\d(?::?[0-5]\d)?$/u
+
+const isTimeZone = (value: string): boolean => {
+  if (ZONE_OFFSET.test(value)) return true
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The provider's server wall clock, as an IANA zone name (e.g. "Asia/Novosibirsk") or an explicit `±HH:MM`/`±HHMM`/`±HH`
+ * offset. Prime-time bounds without a zone suffix are read on this clock; explicit suffixes in the data always win.
+ * Defaults to the machine's local clock when unset.
+ */
+export const Timezone = Schema.String.check(
+  Schema.makeFilter(isTimeZone, {
+    // Portable metadata for httpapi-codegen's `checksPortable`; `isTimeZone` enforces the full rule set.
+    ...Schema.isPattern(/^[+-][0-5]\d(?::?[0-5]\d)?$|^[A-Za-z](?:[\w.+-]*[\w+-])?$/u).annotations,
+    expected: "an IANA zone name or a ±HH:MM/±HHMM/±HH offset",
+  }),
+).annotate({ identifier: "Provider.Timezone" })
+export type Timezone = typeof Timezone.Type
+
 // The named fields are the settings OpenCode reads itself; every other key is a provider option for the provider package.
 export const Settings = Schema.StructWithRest(
   Schema.Struct({
@@ -98,6 +125,7 @@ export const Settings = Schema.StructWithRest(
     transport: Transport.pipe(optional),
     encoding: Encoding.pipe(optional),
     tls: Tls.pipe(optional),
+    timezone: Timezone.pipe(optional),
   }),
   [Schema.Record(Schema.String, Schema.Any)],
 ).annotate({ identifier: "Provider.Settings" })

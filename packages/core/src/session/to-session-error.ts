@@ -89,6 +89,12 @@ export function toSessionError(cause: unknown): SessionError.Error {
   if (cause instanceof StepFailedError) return cause.error
   if (cause instanceof ModelResolver.UnsupportedCompactionError)
     return { type: "provider.unsupported-operation", message: cause.message }
+  if (cause instanceof SessionRunnerModel.ModelPrimeTimeError)
+    return {
+      type: "provider.prime-time",
+      message: cause.message,
+      ...(cause.retryAfterMs === undefined ? {} : { retryAfterMs: cause.retryAfterMs }),
+    }
   if (cause instanceof AgentNotFoundError) return { type: "unknown", message: cause.message }
   if (
     cause instanceof SessionRunnerModel.ModelNotSelectedError ||

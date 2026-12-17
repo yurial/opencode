@@ -16569,6 +16569,100 @@
         "summary": "List a machine directory"
       }
     },
+    "/api/experimental/prime-time": {
+      "get": {
+        "tags": ["experimental"],
+        "operationId": "experimental.primeTime.get",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Experimental.PrimeTimeState",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experimental.PrimeTimeState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Get whether prime-time enforcement is currently enabled for this OpenCode server process. Experimental: may change without compatibility guarantees.",
+        "summary": "Get prime-time enforcement state"
+      }
+    },
+    "/api/experimental/prime-time/switch": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.primeTime.switch",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Experimental.PrimeTimeState",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experimental.PrimeTimeState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Enable or disable prime-time enforcement for this OpenCode server process and return the new state. Experimental: may change without compatibility guarantees.",
+        "summary": "Switch prime-time enforcement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Experimental.PrimeTimeSwitchPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/push": {
       "get": {
         "tags": ["experimental"],
@@ -21696,6 +21790,42 @@
             },
             "additionalProperties": false
           },
+          "interactive": {
+            "type": "object",
+            "properties": {
+              "max_jobs": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "max_exchanges": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "quiet_window_ms": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "wait_timeout_ms": {
+                "type": "integer",
+                "maximum": 600000,
+                "exclusiveMinimum": 0
+              },
+              "default_timeout_ms": {
+                "type": "integer",
+                "maximum": 3600000,
+                "exclusiveMinimum": 0
+              },
+              "max_spool_bytes": {
+                "type": "integer",
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
           "mcp": {
             "type": "object",
             "properties": {
@@ -22366,6 +22496,25 @@
           "body": {
             "type": "object"
           },
+          "primeTimeStart": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?(Z|[+-]\\d{2}(?::?[0-5]\\d)?)?$",
+            "description": "ISO 8601 time-of-day (HH:MM[:SS], optionally suffixed with Z or a ±HH:MM/±HHmm/±HH offset); start and end must both carry the same offset suffix or both omit it"
+          },
+          "primeTimeEnd": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?(Z|[+-]\\d{2}(?::?[0-5]\\d)?)?$",
+            "description": "ISO 8601 time-of-day (HH:MM[:SS], optionally suffixed with Z or a ±HH:MM/±HHmm/±HH offset); start and end must both carry the same offset suffix or both omit it"
+          },
+          "primeTimeDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model.PrimeTimeDay"
+            }
+          },
+          "primeTimeRetry": {
+            "type": "boolean"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/Config.Model.Capabilities"
           },
@@ -22571,6 +22720,9 @@
           },
           "tls": {
             "$ref": "#/components/schemas/Provider.Tls"
+          },
+          "timezone": {
+            "$ref": "#/components/schemas/Provider.Timezone"
           }
         },
         "allOf": [
@@ -23075,6 +23227,26 @@
         "required": ["type", "aggregateID"],
         "additionalProperties": false,
         "description": "Marker emitted once when a log read reaches its captured watermark. The reader holds every event committed at or below seq."
+      },
+      "Experimental.PrimeTimeState": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": ["enabled"],
+        "additionalProperties": false
+      },
+      "Experimental.PrimeTimeSwitchPayload": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": ["enabled"],
+        "additionalProperties": false
       },
       "FileDiff.Info": {
         "type": "object",
@@ -27112,6 +27284,21 @@
             },
             "required": ["context", "output"],
             "additionalProperties": false
+          },
+          "primeTimeStart": {
+            "type": "string"
+          },
+          "primeTimeEnd": {
+            "type": "string"
+          },
+          "primeTimeDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model.PrimeTimeDay"
+            }
+          },
+          "primeTimeRetry": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -27136,6 +27323,10 @@
       "Model.MediaInput": {
         "type": "string",
         "enum": ["assets", "state", "root"]
+      },
+      "Model.PrimeTimeDay": {
+        "type": "string",
+        "enum": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
       },
       "Model.Promotion": {
         "type": "object",
@@ -28475,6 +28666,9 @@
           },
           "tls": {
             "$ref": "#/components/schemas/Provider.Tls"
+          },
+          "timezone": {
+            "$ref": "#/components/schemas/Provider.Timezone"
           }
         },
         "allOf": [
@@ -28483,6 +28677,10 @@
             "additionalProperties": {}
           }
         ]
+      },
+      "Provider.Timezone": {
+        "type": "string",
+        "pattern": "^[+-][0-5]\\d(?::?[0-5]\\d)?$|^[A-Za-z](?:[\\w.+-]*[\\w+-])?$"
       },
       "Provider.Tls": {
         "type": "object",

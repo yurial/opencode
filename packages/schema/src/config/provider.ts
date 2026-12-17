@@ -2,7 +2,18 @@ export * as ConfigProvider from "./provider.js"
 
 import { Schema, Struct } from "effect"
 import { Money } from "../money.js"
-import { Capabilities, Compatibility, Family, ID, Model, Realtime, Type, VariantID } from "../model.js"
+import {
+  Capabilities,
+  Compatibility,
+  Family,
+  ID,
+  ISO_TIME_OF_DAY,
+  Model,
+  PrimeTimeDay,
+  Realtime,
+  Type,
+  VariantID,
+} from "../model.js"
 import { ProviderCompatibility } from "../model-compatibility.js"
 import { Provider } from "../provider.js"
 import { optional } from "../schema.js"
@@ -88,6 +99,16 @@ export class Discovery extends Schema.Class<Discovery>("Config.Provider.Discover
     .pipe(optional),
 }) {}
 
+/**
+ * A prime-time window bound: `HH:MM[:SS]` with an optional `Z`, `±HH:MM`,
+ * `±HHmm` or `±HH` suffix. Malformed values fail config load instead of
+ * silently disabling the window.
+ */
+const PrimeTimeBound = Schema.String.check(Schema.isPattern(ISO_TIME_OF_DAY)).annotate({
+  description:
+    "ISO 8601 time-of-day (HH:MM[:SS], optionally suffixed with Z or a ±HH:MM/±HHmm/±HH offset); start and end must both carry the same offset suffix or both omit it",
+})
+
 class ModelConfig extends Schema.Class<ModelConfig>("Config.Model")({
   modelID: ID.pipe(optional),
   type: Type.pipe(optional),
@@ -100,6 +121,23 @@ class ModelConfig extends Schema.Class<ModelConfig>("Config.Model")({
   package: Schema.String.pipe(optional),
   realtime: Realtime.pipe(optional),
   ...ModelOverlays,
+  primeTimeStart: PrimeTimeBound.pipe(optional).annotate({
+    description:
+      "Experimental: may change without compatibility guarantees. Start of the daily window during which the model must not be used; pairs with `primeTimeEnd` and a non-empty `primeTimeDay`",
+  }),
+  primeTimeEnd: PrimeTimeBound.pipe(optional).annotate({
+    description: "End of the model's prime-time window; both ends inclusive",
+  }),
+  primeTimeDay: Schema.Array(PrimeTimeDay)
+    .pipe(optional)
+    .annotate({
+      description:
+        "Weekdays the prime-time window applies to (weekday of the current moment on the window's clock), such as [\"mon\", \"tue\"]",
+    }),
+  primeTimeRetry: Schema.Boolean.pipe(optional).annotate({
+    description:
+      "When true, an active prime-time window fails retryably with the retry waiting for the window to open; absent or false keeps the error terminal",
+  }),
   // Partial: unset fields fall back to the base model's capabilities, then the defaults.
   capabilities: Capabilities.mapFields((fields) => ({
     tools: optional(fields.tools),
@@ -126,6 +164,10 @@ class ModelConfig extends Schema.Class<ModelConfig>("Config.Model")({
   disabled: Schema.Boolean.pipe(optional),
   limit: Limit.pipe(optional),
 }) {}
+
+// Cross-field prime-time zone consistency (`primeTimeStart`/`primeTimeEnd` carry the same zone suffix or both omit it)
+// is enforced where the window is evaluated: a struct-level schema check is not portable to the generated clients, and
+// the runtime predicate reads a zone-inconsistent pair as "no window".
 
 export class Info extends Schema.Class<Info>("Config.Provider")({
   canonical: Provider.ID.pipe(optional),

@@ -325,6 +325,9 @@ import type {
   ExperimentalMachineFileReadOutput,
   ExperimentalMachineFileListInput,
   ExperimentalMachineFileListOutput,
+  ExperimentalPrimeTimeGetOutput,
+  ExperimentalPrimeTimeSwitchInput,
+  ExperimentalPrimeTimeSwitchOutput,
   ExperimentalPushGetOutput,
   ExperimentalPushDeviceRegisterInput,
   ExperimentalPushDeviceRegisterOutput,
@@ -2119,6 +2122,15 @@ const EndpointExperimentalMachineFileList =
       ),
     )
 
+const EndpointExperimentalPrimeTimeGet = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalPrimeTimeGetOutput>()(raw["primeTime.get"]({}).pipe(Effect.mapError(mapClientError)))
+
+const EndpointExperimentalPrimeTimeSwitch =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalPrimeTimeSwitchInput) =>
+    preserveEffect<ExperimentalPrimeTimeSwitchOutput>()(
+      raw["primeTime.switch"]({ payload: { enabled: input["enabled"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
 const EndpointExperimentalPushGet = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalPushGetOutput>()(
     raw["push.get"]({}).pipe(
@@ -2301,6 +2313,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
       list: EndpointExperimentalMachineFileList(raw),
     },
   },
+  primeTime: { get: EndpointExperimentalPrimeTimeGet(raw), switch: EndpointExperimentalPrimeTimeSwitch(raw) },
   push: {
     get: EndpointExperimentalPushGet(raw),
     device: {

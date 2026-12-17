@@ -221,6 +221,14 @@ impl Client {
     endpoint!(" `GET /api/experimental/machine/file/read` (`machine.file.read`)", experimental_machine_file_read, experimental_machine_file_read_call, binary, bytes::Bytes, input: ExperimentalMachineFileReadInput);
     endpoint!(" `GET /api/experimental/machine/file/list` (`machine.file.list`)", experimental_machine_file_list, experimental_machine_file_list_call, data, ExperimentalMachineFileListOutput, input: ExperimentalMachineFileListInput);
     endpoint!(
+        " `GET /api/experimental/prime-time` (`primeTime.get`)",
+        experimental_prime_time_get,
+        experimental_prime_time_get_call,
+        json,
+        ExperimentalPrimeTimeGetOutput
+    );
+    endpoint!(" `POST /api/experimental/prime-time/switch` (`primeTime.switch`)", experimental_prime_time_switch, experimental_prime_time_switch_call, json, ExperimentalPrimeTimeSwitchOutput, input: ExperimentalPrimeTimeSwitchInput);
+    endpoint!(
         " `GET /api/experimental/push` (`push.get`)",
         experimental_push_get,
         experimental_push_get_call,

@@ -33,6 +33,8 @@ export type ProviderEncoding = "zstd" | "gzip" | "none"
 
 export type ProviderTls = { cert: string; key: string; passphrase?: string }
 
+export type ProviderTimezone = string
+
 export type AgentColor = string
 
 export type PermissionEffect = "allow" | "deny" | "ask"
@@ -267,6 +269,8 @@ export type ModelPromotion = { factor: number; until: string }
 
 export type MoneyUSDPerMillionTokens = number
 
+export type ModelPrimeTimeDay = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat"
+
 export type GenerateTextResponse = { data: { text: string } }
 
 export type GenerateUsage = { input?: number; output?: number }
@@ -491,6 +495,8 @@ export type MachineUpdateState = "downloading" | "draining" | "restarting" | "up
 export type MachineFileTicket = { url: string; expires?: number | undefined }
 
 export type MachineFileEntry = { path: string; type: "file" | "directory" }
+
+export type ExperimentalPrimeTimeState = { enabled: boolean }
 
 export type PushSettings = { paused: boolean; until?: number }
 
@@ -1451,6 +1457,7 @@ export type ProviderSettings = {
   transport?: ProviderTransport
   encoding?: ProviderEncoding
   tls?: ProviderTls
+  timezone?: ProviderTimezone
 } & { [x: string]: any }
 
 export type ModelSettings = { compaction?: ProviderCompaction; cache?: ProviderCache; encoding?: ProviderEncoding } & {
@@ -1466,6 +1473,7 @@ export type ConfigProviderSettings = {
   transport?: ProviderTransport
   encoding?: ProviderEncoding
   tls?: ProviderTls
+  timezone?: ProviderTimezone
 } & { [x: string]: JsonValue | null }
 
 export type ConfigModelSettings = {
@@ -2904,6 +2912,10 @@ export type ModelInfo = {
   status: "alpha" | "beta" | "deprecated" | "active"
   enabled: boolean
   limit: { context: number; input?: number; output: number }
+  primeTimeStart?: string
+  primeTimeEnd?: string
+  primeTimeDay?: Array<ModelPrimeTimeDay>
+  primeTimeRetry?: boolean
 }
 
 export type SessionInfo = {
@@ -3033,6 +3045,14 @@ export type ConfigEntry =
           image?: { auto_resize?: boolean; max_width?: number; max_height?: number; max_base64_bytes?: number }
         }
         tool_output?: { max_lines?: number; max_bytes?: number }
+        interactive?: {
+          max_jobs?: number
+          max_exchanges?: number
+          quiet_window_ms?: number
+          wait_timeout_ms?: number
+          default_timeout_ms?: number
+          max_spool_bytes?: number
+        }
         mcp?: {
           timeout?: { startup?: number; catalog?: number; execution?: number }
           servers?: {
@@ -3124,6 +3144,10 @@ export type ConfigEntry =
                 settings?: ConfigModelSettings
                 headers?: { [x: string]: string }
                 body?: { [x: string]: JsonValue }
+                primeTimeStart?: string
+                primeTimeEnd?: string
+                primeTimeDay?: Array<ModelPrimeTimeDay>
+                primeTimeRetry?: boolean
                 capabilities?: ConfigModelCapabilities
                 variants?: Array<{
                   id: string
@@ -5706,6 +5730,12 @@ export type ExperimentalMachineFileReadOutput = globalThis.Uint8Array
 export type ExperimentalMachineFileListInput = { readonly path: string }
 
 export type ExperimentalMachineFileListOutput = { data: Array<MachineFileEntry> }["data"]
+
+export type ExperimentalPrimeTimeGetOutput = ExperimentalPrimeTimeState
+
+export type ExperimentalPrimeTimeSwitchInput = { readonly enabled: boolean }
+
+export type ExperimentalPrimeTimeSwitchOutput = ExperimentalPrimeTimeState
 
 export type ExperimentalPushGetOutput = { data: PushInfo }["data"]
 
