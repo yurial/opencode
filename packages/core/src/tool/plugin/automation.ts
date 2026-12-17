@@ -30,6 +30,7 @@ export const View = Schema.Struct({
   action: Automation.Action,
   lastOutput: Schema.String.pipe(optional),
   state: Schema.Json.pipe(optional),
+  gate: Automation.Info.fields.gate,
 })
 export type View = typeof View.Type
 
@@ -215,6 +216,7 @@ function summary(view: View) {
     view.nextDueAt && `next ${view.nextDueAt}`,
     view.expires && `expires ${view.expires}`,
     view.timeout && `timeout ${view.timeout}`,
+    view.gate && `gate ${JSON.stringify(clip(view.gate))}`,
     action,
     view.sessionID && `created by ${view.sessionID}`,
     view.lastOutput && `output: ${JSON.stringify(clip(view.lastOutput))}`,
@@ -290,5 +292,6 @@ function toView(info: Automation.Info): View {
     lastOutcome: info.lastOutcome,
     lastOutput: info.lastOutput,
     state: info.state,
+    gate: info.gate,
   }
 }

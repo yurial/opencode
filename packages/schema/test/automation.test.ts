@@ -33,6 +33,33 @@ test("event triggers round-trip producer arguments and omit absent ones", () => 
   expect(encode(decode(filtered))).toStrictEqual(filtered)
 })
 
+test("the gate accepts a command on create, false on update, and encodes absent when removed", () => {
+  const update = Schema.decodeUnknownSync(Automation.Update)
+  expect(update({ gate: "test -f ready" })).toStrictEqual({ gate: "test -f ready" })
+  expect(update({ gate: false })).toStrictEqual({ gate: false })
+  expect(update({})).toStrictEqual({})
+  const info = Schema.decodeUnknownSync(Automation.Info)
+  const base = {
+    id: "aut_one",
+    name: "gated",
+    projectID: "prj_one",
+    directory: "/project",
+    trigger: { type: "every", every: "1 hour" },
+    tz: "UTC",
+    action: { type: "prompt", prompt: "check", to: { session: "ses_one" } },
+    status: "active",
+    runCount: 0,
+    time: { created: 0, updated: 0 },
+  } as const
+  // An automation without a gate decodes no gate key; one with a command keeps it, and the encoded
+  // contract carries the gate only when it is set.
+  expect("gate" in info(base)).toBe(false)
+  expect(info({ ...base, gate: "test -f ready" }).gate).toBe("test -f ready")
+  const encoded = Schema.encodeSync(Automation.Info)
+  expect(encoded(info({ ...base, gate: "test -f ready" })).gate).toBe("test -f ready")
+  expect("gate" in encoded(info(base))).toBe(false)
+})
+
 test("code results independently keep JSON state, stop, or hand off one prompt", () => {
   for (const value of [
     null,

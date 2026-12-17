@@ -52,6 +52,7 @@ import { Agent } from "./agent.js"
 import { type Invocation, matchesAuthor } from "./automation/author.js"
 import { AutomationCode } from "./automation/code.js"
 import { AutomationEvent } from "./automation/event.js"
+import { AutomationGate } from "./automation/gate.js"
 import { AutomationLifecycle } from "./automation/lifecycle.js"
 import { AutomationShell } from "./automation/shell.js"
 import { AutomationTable } from "./automation/sql.js"
@@ -213,10 +214,11 @@ const limited = <A, E, R, A2, E2, R2>(
   )
 }
 
-/** What create and update validate: create's input, where an update may also pass false to remove an expiry or timeout. */
-type PrepareInput = Omit<CreateInput, "expires" | "timeout"> & {
+/** What create and update validate: create's input, where an update may also pass false to remove an expiry, timeout or gate. */
+type PrepareInput = Omit<CreateInput, "expires" | "timeout" | "gate"> & {
   readonly expires?: string | false
   readonly timeout?: string | false
+  readonly gate?: string | false
 }
 
 const optionalTime = (value: number | undefined) => (value === undefined ? undefined : DateTime.makeUnsafe(value))
@@ -289,6 +291,7 @@ const toInfo = (record: Record, running: boolean): Info => ({
   lastOutcome: record.history.lastOutcome,
   lastOutput: record.history.lastOutput,
   timeout: record.timeout,
+  gate: record.gate,
   ...(running && { running }),
   state: record.state ?? undefined,
   time: { created: DateTime.makeUnsafe(record.created), updated: DateTime.makeUnsafe(record.updated) },
@@ -301,6 +304,7 @@ const layer = Layer.effect(
     const db = database.db
     const fs = yield* FSUtil.Service
     const sessions = yield* Session.Service
+    const gate = yield* AutomationGate.Service
     const projects = yield* Project.Service
     const locations = yield* LocationServiceMap.Service
     const instances = yield* Instance.Service
@@ -686,8 +690,45 @@ const layer = Layer.effect(
       )
     })
 
+    /**
+     * Runs the automation's gate command, if it has one. A nonzero exit — a spawn failure included —
+     * skips this run: it is recorded as skipped, never counted as a failure, and the slot or event
+     * still discharges, so the schedule moves on instead of retrying. The run ends there and
+     * `checkGate` answers undefined. Otherwise it answers the trimmed gate output section to append
+     * to the prompt message (empty when there is nothing to append). The command runs after the
+     * claim, outside the write path on the run's own fiber, so a long command delays only its own
+     * automation, and a gate the tick never admits (paused, disabled, already superseded) never
+     * executes.
+     */
+    const checkGate = Effect.fnUntraced(function* (
+      record: Record,
+      run: Run,
+      now: number,
+    ): Effect.fn.Return<string | undefined> {
+      if (record.gate === undefined) return ""
+      const result = yield* gate.run({ command: record.gate, directory: record.directory })
+      if (result.exitCode === 0) return AutomationGate.outputSection(result.output)
+      const spawnFailure = result.exitCode === AutomationGate.SPAWN_FAILURE_EXIT_CODE
+      yield* Effect.logInfo("automation gate suppressed the run", {
+        automationID: record.id,
+        gateExitCode: result.exitCode,
+        spawnFailure,
+      })
+      yield* settle(record, run, {
+        ended: now,
+        updated: now,
+        note: {
+          lastOutcome: "skipped",
+          lastOutput: spawnFailure ? "gate could not start" : `gate exited ${result.exitCode}`,
+        },
+      })
+      return undefined
+    })
+
     const runAction = Effect.fnUntraced(
       function* (record: Record, run: Run, now: number, event?: AutomationEvent.Message) {
+        const gateSection = yield* checkGate(record, run, now)
+        if (gateSection === undefined) return
         const action = record.action
         if (action.type === "shell") return yield* runShell(record, run, action, now)
         const number = run.runCount + 1
@@ -748,7 +789,7 @@ const layer = Layer.effect(
 
         switch (action.type) {
           case "prompt": {
-            const text = event ? AutomationEvent.prompt(action.prompt, event) : action.prompt
+            const text = `${event ? AutomationEvent.prompt(action.prompt, event) : action.prompt}${gateSection}`
             // One oversized event is skipped, so the watch moves past it instead of stopping on it.
             if (event && Buffer.byteLength(text) > 32_768)
               return yield* settle(record, run, {
@@ -1544,6 +1585,21 @@ const layer = Layer.effect(
             reason: `Invalid timeout: ${timeout}. Use a positive duration like "10 minutes", or omit for no limit.`,
           })
       }
+      // A gate is an unattended command, so it is approved like a shell action: once per stored command,
+      // in the session that creates it or first sets it. Omitting it on an update keeps it, like timeout.
+      const gate =
+        input.gate === undefined ? previous?.gate : input.gate === false && previous !== undefined ? undefined : input.gate
+      if (gate !== undefined) {
+        if (typeof gate !== "string" || gate.trim().length === 0)
+          return yield* new InvalidError({ reason: "gate must be a non-empty command" })
+        if (owner === undefined) return yield* new InvalidError({ reason: "A gate command needs a session to approve it" })
+        if (previous === undefined || gate !== previous.gate)
+          yield* AutomationShell.authorize(owner, input.name, plan.trigger, { type: "shell", command: gate }, invocation).pipe(
+            instances.provide(owner),
+            Effect.mapError((error) => (typeof error === "string" ? new InvalidError({ reason: error }) : error)),
+            Effect.catchTag("FileSystem.DirectoryNotFoundError", missingDirectory),
+          )
+      }
       const projectID =
         previous?.projectID ?? owner?.projectID ?? (yield* projects.resolve(AbsolutePath.make(directory))).id
       const action = yield* resolveAction(
@@ -1562,6 +1618,7 @@ const layer = Layer.effect(
         tz: DateTime.zoneToString(zone),
         action,
         ...(timeout !== undefined && { timeout }),
+        ...(gate !== undefined && { gate }),
         ...(expiresAt !== undefined && { expiresAt }),
         plan,
       }
@@ -1608,6 +1665,7 @@ const layer = Layer.effect(
             action,
             expires: input.expires,
             timeout: input.timeout,
+            gate: input.gate,
           },
           invocation,
           record,
@@ -1737,5 +1795,6 @@ export const node: LayerNode.Provider<Service, never, typeof Node.tags.values.gl
     Project.node,
     LocationServiceMap.node,
     Instance.node,
+    AutomationGate.node,
   ],
 })

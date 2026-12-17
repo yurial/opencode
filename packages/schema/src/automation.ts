@@ -153,6 +153,8 @@ export const Info = Schema.Struct({
   lastRunAt: DateTimeUtcFromMillis.pipe(optional),
   lastOutcome: Outcome.pipe(optional),
   lastOutput: Schema.String.pipe(optional),
+  /** The gate command each run must pass, if any. */
+  gate: Schema.String.pipe(optional),
   /** A run that takes longer than this is stopped and recorded as failed. */
   timeout: DurationString.pipe(optional),
   /** True while a shell command or code run is in progress on the server that answered. Prompt runs only enqueue. */
@@ -220,6 +222,10 @@ export const Request = Schema.Struct({
   expires: Schema.String.annotate({
     description: 'When it stops for good: an instant, a wall-clock time in tz, or "in 8 hours".',
   }).pipe(optional),
+  gate: Schema.String.annotate({
+    description:
+      'A gate command checked before each run: it runs with bash -c in the automation\'s directory and the run proceeds only when it exits 0, with its output appended to a prompt message. Another exit code skips that run: it is recorded as skipped and the schedule moves on.',
+  }).pipe(optional),
   timeout: Schema.String.annotate({
     description: 'Max run duration for code and shell only, like "10 minutes" (no limit if unset).',
   }).pipe(optional),
@@ -251,6 +257,12 @@ export const Update = Schema.Struct({
     .pipe(optional),
   timeout: Schema.Union([Schema.String, Schema.Literal(false)])
     .annotate({ description: 'Max run duration for code and shell only, like "10 minutes", or false to remove.' })
+    .pipe(optional),
+  gate: Schema.Union([Schema.String, Schema.Literal(false)])
+    .annotate({
+      description:
+        "The gate command checked before each run (see create), or false to remove it. A run that fails the gate is skipped, not failed.",
+    })
     .pipe(optional),
   state: Schema.Json.pipe(optional).annotate({
     description: "Replace saved JSON state (`input.state` for code actions). Pass `null` to reset.",

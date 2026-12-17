@@ -75,6 +75,7 @@ export type Record = {
   readonly tz: string
   readonly action: Automation.Action
   readonly timeout?: string
+  readonly gate?: string
   readonly expiresAt?: number
   readonly state: Schema.Json | null
   readonly history: History
@@ -127,6 +128,7 @@ export type Definition = {
   readonly tz: string
   readonly action: Automation.Action
   readonly timeout?: string
+  readonly gate?: string
   readonly expiresAt?: number
   readonly plan: Plan
 }
@@ -206,6 +208,7 @@ export const decode = (row: Row): Result.Result<Record, string> => {
     tz: row.tz,
     action: columns.success.action,
     ...(row.timeout !== null && { timeout: row.timeout }),
+    ...(row.gate !== null && { gate: row.gate }),
     ...(row.expires_at !== null && { expiresAt: row.expires_at }),
     state: columns.success.state,
     history: {
@@ -266,6 +269,7 @@ export const encode = (record: Record) => {
     event_position: schedule._tag === "Watch" ? { agent: schedule.agent, cursor: schedule.lifecycle.cursor } : null,
     expires_at: record.expiresAt ?? null,
     timeout: record.timeout ?? null,
+    gate: record.gate ?? null,
     state: record.state,
     run_count: record.history.runCount,
     failures: record.history.failures,
@@ -312,6 +316,7 @@ const definition = (input: Definition) => ({
   tz: input.tz,
   action: input.action,
   ...(input.timeout !== undefined && { timeout: input.timeout }),
+  ...(input.gate !== undefined && { gate: input.gate }),
   ...(input.expiresAt !== undefined && { expiresAt: input.expiresAt }),
 })
 

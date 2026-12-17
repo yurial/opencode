@@ -21,6 +21,7 @@ Body:
 - `trigger: Automation.Trigger`
 - `action: Automation.ActionInput`
 - `expires?: string` When it stops for good: an instant, a wall-clock time in tz, or "in 8 hours".
+- `gate?: string` A gate command checked before each run: it runs with bash -c in the automation's directory and the run proceeds only when it exits 0, with its output appended to a prompt message. Another exit code skips that run: it is recorded as skipped and the schedule moves on.
 - `timeout?: string` Max run duration for code and shell only, like "10 minutes" (no limit if unset).
 - `state?: unknown` Initial JSON state (`input.state` for code actions). Defaults to `null`.
 
@@ -42,6 +43,7 @@ Body:
 - `action?: Automation.ActionInput`
 - `expires?: string | false` When it stops for good: an instant, a wall-clock time in tz, "in 8 hours", or false to remove.
 - `timeout?: string | false` Max run duration for code and shell only, like "10 minutes", or false to remove.
+- `gate?: string | false` The gate command checked before each run (see create), or false to remove it. A run that fails the gate is skipped, not failed.
 - `state?: unknown`
 
 Returns: `{ data: Automation.Info }`
@@ -74,7 +76,7 @@ Returns: `{ data: Automation.Info }`
 
 - `Automation.ActionInput`: `Automation.PromptActionInput | Automation.CodeActionInput | Automation.ShellActionInput` What it does: { type: "prompt", prompt, to? } sends a prompt; { type: "code", code, args? } runs Code Mode; { type: "shell", command } runs a fixed shell command.
 - `Automation.CodeActionInput`: `{ type: "code"; code: string; args?: unknown }`
-- `Automation.Info`: `{ id, name, projectID, sessionID, directory, trigger, tz, action, expires, status, nextDueAt, runCount, lastRunAt, lastOutcome, lastOutput, timeout, running, state, time }`
+- `Automation.Info`: `{ id, name, projectID, sessionID, directory, trigger, tz, action, expires, status, nextDueAt, runCount, lastRunAt, lastOutcome, lastOutput, gate, timeout, running, state, time }`
 - `Automation.PromptActionInput`: `{ type: "prompt"; prompt: string; to?: Automation.Target }`
 - `Automation.ShellActionInput`: `{ type: "shell"; command: string }`
 - `Automation.Target`: `{ session: string; subagent?: unknown; model?: unknown } | { subagent: string; session?: unknown; model?: string }`

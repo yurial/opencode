@@ -32,6 +32,8 @@ export const AutomationTable = sqliteTable(
     last_output: text(),
     /** The run time limit as given, a duration string. Null means no limit. */
     timeout: text(),
+    /** The gate command each run must pass, as given. Null means no gate. */
+    gate: text(),
     /** The loop leaves a due row alone until then, e.g. while its location has automations turned off. */
     retry_at: integer(),
     /** Code action state persisted across runs. */

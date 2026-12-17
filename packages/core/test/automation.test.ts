@@ -1,5 +1,9 @@
 import { describe, expect } from "bun:test"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { FileSystem } from "@opencode/core/filesystem"
+import { FileAccess } from "@opencode/core/file-access"
 import { Clock, DateTime, Deferred, Effect, Fiber, Latch, Layer, Queue, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { eq, sql } from "drizzle-orm"
@@ -36,6 +40,7 @@ import { SessionExecution } from "@opencode/core/session/execution"
 import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionInboxTable, SessionTable } from "@opencode/core/session/sql"
 import { SessionStore } from "@opencode/core/session/store"
+import { ShellSelect } from "@opencode/core/shell/select"
 import { Tool } from "@opencode/core/tool"
 import { McpTool } from "@opencode/core/tool/mcp"
 import { AutomationTools } from "@opencode/core/tool/plugin/automation"
@@ -59,6 +64,8 @@ const enabledDirectory = "/enabled"
 const disabledDirectory = "/disabled"
 const toggleDirectory = "/toggle"
 const missingDirectory = "/missing"
+/** A real directory, so gate commands can actually run in it. */
+const gateDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-automation-gate-"))
 
 const wakes: Session.ID[] = []
 /** Runs inside the next wake, which happens while an automation is running. */
@@ -219,10 +226,12 @@ const locations = makeGlobalNode({
       // Resolve our virtual directories before the scheduler starts: real filesystem I/O during a TestClock step
       // can outlive the step while a tick is still acquiring the Location.
       const places = new Map(
-        yield* Effect.forEach([enabledDirectory, disabledDirectory, toggleDirectory, missingDirectory], (dir) =>
-          projects
-            .resolve(AbsolutePath.make(dir), { persist: false })
-            .pipe(Effect.map((project) => [dir, project] as const)),
+        yield* Effect.forEach(
+          [enabledDirectory, disabledDirectory, toggleDirectory, missingDirectory, gateDirectory],
+          (dir) =>
+            projects
+              .resolve(AbsolutePath.make(dir), { persist: false })
+              .pipe(Effect.map((project) => [dir, project] as const)),
         ),
       )
       return yield* makeLocationServiceMap(
@@ -241,6 +250,8 @@ const locations = makeGlobalNode({
             configureAgent.pipe(
               Layer.provideMerge(
                 LayerNode.compile(
+                  // Only the gate directory carries the services a gate command's approval needs,
+                  // so the other locations keep the lean layer the loop-racing tests rely on.
                   LayerNode.group([
                     App.node,
                     Config.node,
@@ -251,18 +262,34 @@ const locations = makeGlobalNode({
                     Tool.node,
                     Agent.node,
                     Permission.node,
+                    ...(ref.directory === gateDirectory
+                      ? [ShellSelect.node, FileAccess.node, Environment.node]
+                      : []),
                   ]),
                   {
                     replacements: [
-                      App.node.replace(Layer.succeed(App.Service, app)),
-                      Bus.node.replace(Layer.succeed(Bus.Service, bus)),
-                      Config.node.replace(
-                        ref.directory === enabledDirectory || ref.directory === missingDirectory
-                          ? enabled
-                          : ref.directory === toggleDirectory
-                            ? toggled
-                            : disabled,
+                      // Gate commands are approved like shell commands, which resolves the shell program.
+                      ShellSelect.node.replace(
+                        Layer.succeed(
+                          ShellSelect.Service,
+                          ShellSelect.Service.of({
+                            transform: () => Effect.die("unused shell-select transform") as never,
+                            reload: () => Effect.void,
+                            resolve: () => Effect.succeed("/bin/bash"),
+                          }),
+                        ),
                       ),
+                      App.node.replace(Layer.succeed(App.Service, app)),
+                          Bus.node.replace(Layer.succeed(Bus.Service, bus)),
+                          Config.node.replace(
+                            ref.directory === enabledDirectory ||
+                              ref.directory === missingDirectory ||
+                              ref.directory === gateDirectory
+                              ? enabled
+                              : ref.directory === toggleDirectory
+                                ? toggled
+                                : disabled,
+                          ),
                       Environment.node.replace(
                         ref.workspaceID
                           ? Layer.succeed(
@@ -3120,5 +3147,137 @@ describe("Automation", () => {
         expect(yield* automations.get(automation.id)).toMatchObject({ runCount: 1, lastOutcome: "fired" })
       }),
     )
+
+  it.effect("a gate that exits 0 fires the run and appends its output to the prompt", () =>
+    Effect.gen(function* () {
+      const automations = yield* setup(gateDirectory)
+      const automation = yield* automations.create({
+        sessionID,
+        name: "gated",
+        trigger: { type: "at", at: "in 5 minutes" },
+        action: prompt("check the build"),
+        gate: "echo ready",
+      })
+      expect(automation.gate).toBe("echo ready")
+
+      yield* TestClock.adjust("5 minutes")
+      yield* automations.tick
+      expect(yield* pendingIDs).toEqual([messageID(automation, 1)])
+      const { db } = yield* Database.Service
+      expect(yield* SessionInbox.find(db, messageID(automation, 1))).toMatchObject({
+        payload: {
+          text: "check the build\ngate command output:\nready",
+          metadata: { automation: { id: automation.id, run: 1 } },
+        },
+      })
+      expect(yield* automations.get(automation.id)).toMatchObject({
+        status: "done",
+        runCount: 1,
+        lastOutcome: "fired",
+        gate: "echo ready",
+      })
+    }),
+  )
+
+  it.effect("a gate that writes nothing appends nothing, and one that exits nonzero skips the run", () =>
+    Effect.gen(function* () {
+      const automations = yield* setup(gateDirectory)
+      const quiet = yield* automations.create({
+        sessionID,
+        name: "quiet gate",
+        trigger: { type: "at", at: "in 5 minutes" },
+        action: prompt("check the build"),
+        gate: "true",
+      })
+      yield* TestClock.adjust("5 minutes")
+      yield* automations.tick
+      const { db } = yield* Database.Service
+      expect(yield* SessionInbox.find(db, messageID(quiet, 1))).toMatchObject({ payload: { text: "check the build" } })
+      expect(yield* automations.get(quiet.id)).toMatchObject({ status: "done", lastOutcome: "fired" })
+
+      // A nonzero exit skips the one run without counting it, and the slot still discharges.
+      const blocked = yield* automations.create({
+        sessionID,
+        name: "blocked",
+        trigger: { type: "at", at: "in 10 minutes" },
+        action: prompt("check the build"),
+        gate: "exit 3",
+      })
+      yield* TestClock.adjust("5 minutes")
+      yield* automations.tick
+      // The quiet automation's prompt is still the only one admitted.
+      expect(yield* pendingIDs).toEqual([messageID(quiet, 1)])
+      expect(yield* automations.get(blocked.id)).toMatchObject({
+        status: "active",
+        runCount: 0,
+      })
+
+      yield* TestClock.adjust("5 minutes")
+      yield* automations.tick
+      expect(yield* pendingIDs).toEqual([messageID(quiet, 1)])
+      expect(yield* automations.get(blocked.id)).toMatchObject({
+        status: "done",
+        runCount: 0,
+        lastOutcome: "skipped",
+        lastOutput: "gate exited 3",
+      })
+    }),
+  )
+
+  it.effect("a manual run that fails its gate is skipped without moving the schedule", () =>
+    Effect.gen(function* () {
+      const automations = yield* setup(gateDirectory)
+      const automation = yield* automations.create({
+        sessionID,
+        name: "manual gate",
+        trigger: every("1 hour"),
+        action: prompt("check the build"),
+        gate: "exit 1",
+      })
+      const before = yield* automations.get(automation.id)
+      yield* automations.runNow(automation.id)
+      expect(yield* pendingIDs).toEqual([])
+      expect(yield* automations.get(automation.id)).toMatchObject({
+        status: "active",
+        runCount: 0,
+        lastOutcome: "skipped",
+        lastOutput: "gate exited 1",
+        nextDueAt: before.nextDueAt,
+      })
+    }),
+  )
+
+  it.effect("a gate change is approved like a shell command, and an empty one is rejected", () =>
+    Effect.gen(function* () {
+      const automations = yield* setup(gateDirectory)
+      agentRules = [{ action: "*", resource: "*", effect: "deny" }]
+      const denied = automations.create({
+        sessionID,
+        name: "denied gate",
+        trigger: { type: "at", at: "in 5 minutes" },
+        action: prompt("check the build"),
+        gate: "true",
+      })
+      expect((yield* Effect.exit(denied))._tag).toBe("Failure")
+      expect(yield* automations.list()).toEqual([])
+
+      agentRules = [{ action: "*", resource: "*", effect: "allow" }]
+      const automation = yield* automations.create({
+        sessionID,
+        name: "kept gate",
+        trigger: { type: "at", at: "in 5 minutes" },
+        action: prompt("check the build"),
+        gate: "echo one",
+      })
+      // An update that keeps the gate is not asked again.
+      const kept = yield* automations.update({ id: automation.id, name: "kept gate renamed" })
+      expect(kept.gate).toBe("echo one")
+      expect((yield* automations.update({ id: automation.id, gate: false })).gate).toBeUndefined()
+      for (const gate of ["", "   "]) {
+        const invalid = automations.update({ id: automation.id, gate })
+        expect((yield* Effect.exit(invalid))._tag).toBe("Failure")
+      }
+    }),
+  )
   })
 })

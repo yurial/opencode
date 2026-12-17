@@ -74,6 +74,7 @@ const memory = () => {
               : input.action,
           status: "active",
           ...(input.trigger.type === "event" ? {} : { nextDueAt: DateTime.add(now, { minutes: 20 }) }),
+          ...(input.gate !== undefined && { gate: input.gate }),
           runCount: 0,
           time: { created: now, updated: now },
         }
@@ -88,12 +89,13 @@ const memory = () => {
           () => new Automation.NotFoundError({ automationID: id }),
         ),
       ),
-    update: ({ id, expires: _expires, timeout: _timeout, ...changes }) =>
+    update: ({ id, expires: _expires, timeout: _timeout, gate, ...changes }) =>
       find(id).pipe(
         Effect.map((info) => {
           const next = {
             ...info,
             ...changes,
+            ...(gate === undefined ? {} : gate === false ? { gate: undefined } : { gate }),
             action: changes.action ? { ...info.action, ...changes.action } : info.action,
           }
           rows.set(id, next as Automation.Info)
@@ -389,6 +391,25 @@ describe("AutomationTools", () => {
           { id: "aut_2", action: { type: "code" }, sessionID },
         ],
       })
+    }),
+  )
+
+  it.effect("shows the gate command in text and removes it with gate: false", () =>
+    Effect.gen(function* () {
+      const { registry, rows } = yield* setup()
+      expect(
+        yield* direct(registry, "automation_create", {
+          name: "gated",
+          trigger: { type: "at", at: "in 20 minutes" },
+          action: { type: "prompt", prompt: "check the build" },
+          gate: "test -f /tmp/ready",
+        }),
+      ).toContain(`gate "test -f /tmp/ready"`)
+      const list = yield* direct(registry, "automation_list", {})
+      expect(list).toContain(`gate "test -f /tmp/ready"`)
+      yield* run(registry, "automation_update", { id: "aut_1", gate: false })
+      expect(rows.get(Automation.ID.make("aut_1"))).toMatchObject({ gate: undefined })
+      expect(yield* direct(registry, "automation_list", {})).not.toContain("gate ")
     }),
   )
 
