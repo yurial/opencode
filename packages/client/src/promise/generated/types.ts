@@ -498,6 +498,8 @@ export type MachineFileEntry = { path: string; type: "file" | "directory" }
 
 export type ExperimentalPrimeTimeState = { enabled: boolean }
 
+export type ExperimentalRequestDumpResult = { path: string; bytes: number }
+
 export type PushSettings = { paused: boolean; until?: number }
 
 export type PushDeviceID = string
@@ -3400,6 +3402,7 @@ export type AutomationInfo = {
   lastRunAt?: number
   lastOutcome?: AutomationOutcome
   lastOutput?: string
+  gate?: string
   timeout?: AutomationDuration
   running?: boolean
   state?: JsonValue
@@ -5532,6 +5535,7 @@ export type ExperimentalAutomationCreateInput = {
     | { readonly type: "code"; readonly code: string; readonly args?: JsonValue }
     | { readonly type: "shell"; readonly command: string }
   readonly expires?: string | undefined
+  readonly gate?: string | undefined
   readonly timeout?: string | undefined
   readonly state?: JsonValue | undefined
 }
@@ -5580,6 +5584,7 @@ export type ExperimentalAutomationUpdateInput = {
     | undefined
   readonly expires?: string | false | undefined
   readonly timeout?: string | false | undefined
+  readonly gate?: string | false | undefined
   readonly state?: JsonValue | undefined
 }
 
@@ -5736,6 +5741,10 @@ export type ExperimentalPrimeTimeGetOutput = ExperimentalPrimeTimeState
 export type ExperimentalPrimeTimeSwitchInput = { readonly enabled: boolean }
 
 export type ExperimentalPrimeTimeSwitchOutput = ExperimentalPrimeTimeState
+
+export type ExperimentalRequestDumpCreateInput = { readonly sessionID: string; readonly path: string }
+
+export type ExperimentalRequestDumpCreateOutput = ExperimentalRequestDumpResult
 
 export type ExperimentalPushGetOutput = { data: PushInfo }["data"]
 

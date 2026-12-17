@@ -16663,6 +16663,78 @@
         }
       }
     },
+    "/api/experimental/request-dump": {
+      "post": {
+        "tags": ["experimental"],
+        "operationId": "experimental.requestDump.create",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Experimental.RequestDumpResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experimental.RequestDumpResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "UnknownError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Rebuild the body of the session's last main LLM request from current state without contacting the provider, and write it as raw JSON to a file. Paths follow open(2) semantics: relative paths resolve against the Location directory, absolute paths are used as-is anywhere the server process can write; any path containing ~ is rejected. Experimental: may change without compatibility guarantees.",
+        "summary": "Dump the last provider request body",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Experimental.RequestDumpPayload"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/experimental/push": {
       "get": {
         "tags": ["experimental"],
@@ -20497,6 +20569,10 @@
             "type": "string",
             "description": "When it stops for good: an instant, a wall-clock time in tz, or \"in 8 hours\"."
           },
+          "gate": {
+            "type": "string",
+            "description": "A gate command checked before each run: it runs with bash -c in the automation's directory and the run proceeds only when it exits 0, with its output appended to a prompt message. Another exit code skips that run: it is recorded as skipped and the schedule moves on."
+          },
           "timeout": {
             "type": "string",
             "description": "Max run duration for code and shell only, like \"10 minutes\" (no limit if unset)."
@@ -20564,6 +20640,9 @@
             "$ref": "#/components/schemas/Automation.Outcome"
           },
           "lastOutput": {
+            "type": "string"
+          },
+          "gate": {
             "type": "string"
           },
           "timeout": {
@@ -20825,6 +20904,18 @@
               }
             ],
             "description": "Max run duration for code and shell only, like \"10 minutes\", or false to remove."
+          },
+          "gate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean",
+                "enum": [false]
+              }
+            ],
+            "description": "The gate command checked before each run (see create), or false to remove it. A run that fails the gate is skipped, not failed."
           },
           "state": {}
         },
@@ -23246,6 +23337,40 @@
           }
         },
         "required": ["enabled"],
+        "additionalProperties": false
+      },
+      "Experimental.RequestDumpPayload": {
+        "type": "object",
+        "properties": {
+          "sessionID": {
+            "$ref": "#/components/schemas/Session.ID"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": ["sessionID", "path"],
+        "additionalProperties": false
+      },
+      "Experimental.RequestDumpResult": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          }
+        },
+        "required": ["path", "bytes"],
         "additionalProperties": false
       },
       "FileDiff.Info": {

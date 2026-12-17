@@ -228,6 +228,7 @@ impl Client {
         ExperimentalPrimeTimeGetOutput
     );
     endpoint!(" `POST /api/experimental/prime-time/switch` (`primeTime.switch`)", experimental_prime_time_switch, experimental_prime_time_switch_call, json, ExperimentalPrimeTimeSwitchOutput, input: ExperimentalPrimeTimeSwitchInput);
+    endpoint!(" `POST /api/experimental/request-dump` (`requestDump.create`)", experimental_request_dump_create, experimental_request_dump_create_call, json, ExperimentalRequestDumpCreateOutput, input: ExperimentalRequestDumpCreateInput);
     endpoint!(
         " `GET /api/experimental/push` (`push.get`)",
         experimental_push_get,

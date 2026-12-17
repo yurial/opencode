@@ -1801,6 +1801,9 @@ pub fn experimental_automation_create(
     if let Some(value) = &input.expires {
         call.field("expires", value);
     }
+    if let Some(value) = &input.gate {
+        call.field("gate", value);
+    }
     if let Some(value) = &input.timeout {
         call.field("timeout", value);
     }
@@ -1850,6 +1853,9 @@ pub fn experimental_automation_update(
     }
     if let Some(value) = &input.timeout {
         call.field("timeout", value);
+    }
+    if let Some(value) = &input.gate {
+        call.field("gate", value);
     }
     if let Some(value) = &input.state {
         call.field("state", value);
@@ -2156,6 +2162,18 @@ pub fn experimental_prime_time_switch(
     let mut call = Call::new("POST", "/api/experimental/prime-time/switch".to_owned(), Reply::Json, 200, &[400, 401]);
     call.object();
     call.field("enabled", &input.enabled);
+    call
+}
+
+/// `POST /api/experimental/request-dump` (`requestDump.create`)
+pub fn experimental_request_dump_create(
+    input: &ExperimentalRequestDumpCreateInput,
+) -> Call<ExperimentalRequestDumpCreateOutput> {
+    let mut call =
+        Call::new("POST", "/api/experimental/request-dump".to_owned(), Reply::Json, 200, &[400, 401, 404, 500]);
+    call.object();
+    call.field("sessionID", &input.session_id);
+    call.field("path", &input.path);
     call
 }
 
@@ -3516,6 +3534,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 trigger: field(input, "trigger")?,
                 action: field(input, "action")?,
                 expires: field(input, "expires")?,
+                gate: field(input, "gate")?,
                 timeout: field(input, "timeout")?,
                 state: field(input, "state")?,
             })
@@ -3542,6 +3561,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 action: field(input, "action")?,
                 expires: field(input, "expires")?,
                 timeout: field(input, "timeout")?,
+                gate: field(input, "gate")?,
                 state: field(input, "state")?,
             })
             .cast())
@@ -3703,6 +3723,13 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
         "experimental.primeTime.switch" => Some((|| {
             Ok(experimental_prime_time_switch(&ExperimentalPrimeTimeSwitchInput { enabled: field(input, "enabled")? })
                 .cast())
+        })()),
+        "experimental.requestDump.create" => Some((|| {
+            Ok(experimental_request_dump_create(&ExperimentalRequestDumpCreateInput {
+                session_id: field(input, "sessionID")?,
+                path: field(input, "path")?,
+            })
+            .cast())
         })()),
         "experimental.push.get" => Some((|| Ok(experimental_push_get().cast()))()),
         "experimental.push.device.register" => Some((|| {

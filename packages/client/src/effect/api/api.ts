@@ -2631,6 +2631,7 @@ export type ExperimentalAutomationCreateInput = {
   readonly trigger: Automation.Trigger
   readonly action: Automation.ActionInput
   readonly expires?: string | undefined
+  readonly gate?: string | undefined
   readonly timeout?: string | undefined
   readonly state?: Schema.Json | undefined
 }
@@ -2661,6 +2662,7 @@ export type ExperimentalAutomationUpdateInput = {
   readonly action?: Automation.ActionInput | undefined
   readonly expires?: string | false | undefined
   readonly timeout?: string | false | undefined
+  readonly gate?: string | false | undefined
   readonly state?: Schema.Json | undefined
 }
 export type ExperimentalAutomationUpdateOutput = Automation.Info
@@ -2900,6 +2902,12 @@ export type ExperimentalPrimeTimeSwitchOperation<E = never> = (
   input: ExperimentalPrimeTimeSwitchInput,
 ) => Effect.Effect<ExperimentalPrimeTimeSwitchOutput, E>
 
+export type ExperimentalRequestDumpCreateInput = { readonly sessionID: Session.ID; readonly path: string }
+export type ExperimentalRequestDumpCreateOutput = { readonly path: string; readonly bytes: number }
+export type ExperimentalRequestDumpCreateOperation<E = never> = (
+  input: ExperimentalRequestDumpCreateInput,
+) => Effect.Effect<ExperimentalRequestDumpCreateOutput, E>
+
 export type ExperimentalPushGetOutput = Push.Info
 export type ExperimentalPushGetOperation<E = never> = () => Effect.Effect<ExperimentalPushGetOutput, E>
 
@@ -3097,6 +3105,7 @@ export interface ExperimentalApi<E = never> {
     readonly get: ExperimentalPrimeTimeGetOperation<E>
     readonly switch: ExperimentalPrimeTimeSwitchOperation<E>
   }
+  readonly requestDump: { readonly create: ExperimentalRequestDumpCreateOperation<E> }
   readonly push: {
     readonly get: ExperimentalPushGetOperation<E>
     readonly device: {

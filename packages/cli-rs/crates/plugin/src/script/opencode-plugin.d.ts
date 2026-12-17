@@ -1168,6 +1168,7 @@ declare module "opencode:plugin" {
     lastRunAt?: number
     lastOutcome?: AutomationOutcome
     lastOutput?: string
+    gate?: string
     timeout?: AutomationDuration
     running?: boolean
     state?: unknown
@@ -1798,6 +1799,11 @@ declare module "opencode:plugin" {
   }
 
   export type ExperimentalPushUpdated = _Event1<"experimental.push.updated", unknown>
+
+  export type ExperimentalRequestDumpResult = {
+    path: string
+    bytes: number | "Infinity" | "-Infinity" | "NaN"
+  }
 
   export type ExperimentalSpaceDeleted = _Event1<"experimental.space.deleted", {
     space: SpaceName
@@ -5082,6 +5088,7 @@ declare module "opencode:plugin" {
           trigger: AutomationTrigger
           action: AutomationActionInput
           expires?: string
+          gate?: string
           timeout?: string
           state?: unknown
         }) => Promise<AutomationInfo>
@@ -5111,6 +5118,7 @@ declare module "opencode:plugin" {
           action?: AutomationActionInput
           expires?: string | false
           timeout?: string | false
+          gate?: string | false
           state?: unknown
         }) => Promise<AutomationInfo>
       }
@@ -5459,6 +5467,12 @@ declare module "opencode:plugin" {
             until?: number
           }) => Promise<PushSettings>
         }
+      }
+      requestDump: {
+        create: (input: {
+          sessionID: SessionID
+          path: string
+        }) => Promise<ExperimentalRequestDumpResult>
       }
       secret: {
         list: (input?: {

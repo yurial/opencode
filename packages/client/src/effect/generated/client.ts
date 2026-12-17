@@ -328,6 +328,8 @@ import type {
   ExperimentalPrimeTimeGetOutput,
   ExperimentalPrimeTimeSwitchInput,
   ExperimentalPrimeTimeSwitchOutput,
+  ExperimentalRequestDumpCreateInput,
+  ExperimentalRequestDumpCreateOutput,
   ExperimentalPushGetOutput,
   ExperimentalPushDeviceRegisterInput,
   ExperimentalPushDeviceRegisterOutput,
@@ -1875,6 +1877,7 @@ const EndpointExperimentalAutomationCreate =
           trigger: input["trigger"],
           action: input["action"],
           expires: input["expires"],
+          gate: input["gate"],
           timeout: input["timeout"],
           state: input["state"],
         },
@@ -1913,6 +1916,7 @@ const EndpointExperimentalAutomationUpdate =
           action: input["action"],
           expires: input["expires"],
           timeout: input["timeout"],
+          gate: input["gate"],
           state: input["state"],
         },
       }).pipe(
@@ -2131,6 +2135,14 @@ const EndpointExperimentalPrimeTimeSwitch =
       raw["primeTime.switch"]({ payload: { enabled: input["enabled"] } }).pipe(Effect.mapError(mapClientError)),
     )
 
+const EndpointExperimentalRequestDumpCreate =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalRequestDumpCreateInput) =>
+    preserveEffect<ExperimentalRequestDumpCreateOutput>()(
+      raw["requestDump.create"]({ payload: { sessionID: input["sessionID"], path: input["path"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const EndpointExperimentalPushGet = (raw: RawClient["server.experimental"]) => () =>
   preserveEffect<ExperimentalPushGetOutput>()(
     raw["push.get"]({}).pipe(
@@ -2314,6 +2326,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     },
   },
   primeTime: { get: EndpointExperimentalPrimeTimeGet(raw), switch: EndpointExperimentalPrimeTimeSwitch(raw) },
+  requestDump: { create: EndpointExperimentalRequestDumpCreate(raw) },
   push: {
     get: EndpointExperimentalPushGet(raw),
     device: {
