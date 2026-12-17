@@ -46,7 +46,7 @@ import { PluginHooks } from "../../plugin/hooks.js"
 
 const MAX_MEDIA_RECOVERIES = 4
 
-const MAX_STEPS_PROMPT =
+export const MAX_STEPS_PROMPT =
   "This is your last step: tools won't run. Reply with what you did, what's left, and what to do next."
 
 const CONTINUE_AFTER_OUTPUT_LIMIT =
