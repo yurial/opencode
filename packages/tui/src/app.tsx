@@ -108,7 +108,8 @@ import { COMMAND_PALETTE_COMMAND, Keymap, type KeymapCommand } from "./context/k
 
 import { DialogVariant } from "./component/dialog-variant"
 import { destroyRenderer, setTerminalTitle } from "./util/renderer"
-import { cliErrorMessage, errorFormat } from "./util/error"
+import { cliErrorMessage, errorFormat, errorMessage } from "./util/error"
+import { tmuxTabSequence } from "./util/tmux-tab"
 import { AttentionProvider } from "./context/attention"
 import { StorageProvider, useStorage } from "./context/storage"
 import { SessionTerminalsProvider } from "./context/session-terminals"
@@ -706,6 +707,20 @@ function App() {
     }
   })
 
+  // Rename the tmux window (tab) to the current session title. tmux ignores the
+  // OSC pane title above for window names; only the screen-legacy ESC k sequence
+  // renames the tab (with allow-rename on). Title changes reach the data store
+  // as session updates, so this stays in sync with the window title effect.
+  createEffect(() => {
+    if (config.data.terminal?.tab_rename === false) return
+    if (!process.env.TMUX) return
+    if (route.data.type !== "session") return
+    const session = data.session.get(route.data.sessionID)
+    if (!session?.title || isFallbackTitle(session.title)) return
+    const sequence = tmuxTabSequence(session.title)
+    if (sequence) process.stdout.write(sequence)
+  })
+
   onMount(() => {
     batch(() => {
       if (args.agent) local.agent.set(args.agent)
@@ -877,6 +892,32 @@ function App() {
           if (agent) local.agent.set(agent.id)
           if (model) local.model.set(model)
           dialog.clear()
+        },
+      },
+      {
+        name: "session.delete",
+        title: "Delete session",
+        category: "Session",
+        suggested: route.data.type === "session",
+        enabled: () => route.data.type === "session",
+        slash: { name: "delete", arguments: true as const },
+        run: (input?: string) => {
+          // "/delete <sessionID>" deletes just that session; "/delete" (no arg)
+          // opens the session list and deletes the current session only after
+          // the user switches to another one, or picks "New" / "Delete and
+          // exit". Only the first token is the session ID — anything after it
+          // is ignored.
+          const sessionID = input?.trim().split(/\s+/)[0]
+          if (sessionID) {
+            dialog.clear()
+            void client.api.session
+              .remove({ sessionID })
+              .catch((error) =>
+                toast.show({ title: "Failed to delete session", message: errorMessage(error), variant: "error" }),
+              )
+            return
+          }
+          dialog.replace(() => <DialogSessionList deleteCurrentOnSwitch={true} />)
         },
       },
       {

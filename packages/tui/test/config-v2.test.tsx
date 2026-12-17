@@ -152,6 +152,15 @@ test("validates terminal copy behavior", () => {
   expect(setting?.default).toBe(process.platform === "win32" ? "manual" : "select")
 })
 
+test("keeps terminal tab rename off only when disabled", () => {
+  expect(decodeInfo({ terminal: { tab_rename: false } })).toEqual({ terminal: { tab_rename: false } })
+  expect(() => decodeInfo({ terminal: { tab_rename: "yes" } })).toThrow()
+  // The consumer reads the default: enabled unless the config disables it.
+  expect(resolve({}, { terminalSuspend: true }).terminal?.tab_rename).toBeUndefined()
+  expect(resolve({ terminal: { tab_rename: false } }, { terminalSuspend: true }).terminal?.tab_rename).toBe(false)
+  expect(resolve({ terminal: { tab_rename: true } }, { terminalSuspend: true }).terminal?.tab_rename).toBe(true)
+})
+
 test("uses command IDs as keybind keys", () => {
   const config = resolve({ keybinds: { "session.list": "ctrl+l" } }, { terminalSuspend: true })
 

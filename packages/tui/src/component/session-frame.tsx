@@ -28,8 +28,17 @@ import { TerminalPane } from "./terminal-pane"
 import { PanelHost } from "./panel-host"
 import { useMedia } from "../context/media"
 
-export function SessionFrame(props: { sessionID: string; verticalTabsWidth: number }) {
-  const sessions = useSessionTerminals()
+// The shared sidebar visibility rule: the manual toggle shows the sidebar,
+// otherwise auto mode shows it on terminals wider than the inline width. The
+// viewed session's parentID is accepted and deliberately ignored — child
+// (subagent) sessions follow the same rule as root sessions, there is no
+// subagent-specific hiding. Exported for tests.
+export function sidebarVisibleRule(input: { parentID?: string; open: boolean; mode: "auto" | "hide"; wide: boolean }) {
+  if (input.open) return true
+  return input.mode === "auto" && input.wide
+}
+
+export function SessionFrame(props: { sessionID: string; verticalTabsWidth: number }) {  const sessions = useSessionTerminals()
   const prompt = usePromptRef()
   const config = useConfig()
   const data = useData()
@@ -107,11 +116,14 @@ export function SessionFrame(props: { sessionID: string; verticalTabsWidth: numb
     }),
   )
   const wide = createMemo(() => dimensions().width - props.verticalTabsWidth > 120)
-  const sidebarVisible = createMemo(() => {
-    if (data.session.get(props.sessionID)?.parentID) return false
-    if (sidebarOpen()) return true
-    return (config.data.session?.sidebar ?? "auto") === "auto" && wide()
-  })
+  const sidebarVisible = createMemo(() =>
+    sidebarVisibleRule({
+      parentID: data.session.get(props.sessionID)?.parentID,
+      open: sidebarOpen(),
+      mode: config.data.session?.sidebar ?? "auto",
+      wide: wide(),
+    }),
+  )
   const rightPane = createMemo(() => {
     if (activePanel()) return "panel"
     if (sidebarOpen() && sidebarVisible()) return "sidebar"

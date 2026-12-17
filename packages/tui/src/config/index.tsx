@@ -132,6 +132,9 @@ export const Info = Schema.Struct({
   terminal: Schema.optional(
     Schema.Struct({
       title: Schema.optional(Schema.Boolean).annotate({ description: "Update the terminal window title" }),
+      tab_rename: Schema.optional(Schema.Boolean).annotate({
+        description: "Rename the tmux window (tab) to the current session title (default: true)",
+      }),
       copy: Schema.optional(Schema.Literals(["manual", "select"])).annotate({
         description: "Copy text manually or immediately after selecting it",
       }),

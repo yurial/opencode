@@ -10,6 +10,7 @@ import { ArgsProvider } from "../../../src/context/args"
 import { ClientProvider } from "../../../src/context/client"
 import { DataProvider } from "../../../src/context/data"
 import { Keymap } from "../../../src/context/keymap"
+import { ExitProvider } from "../../../src/context/exit"
 import { LocalProvider, useLocal } from "../../../src/context/local"
 import { LocationProvider } from "../../../src/context/location"
 import { PermissionProvider } from "../../../src/context/permission"
@@ -98,9 +99,11 @@ async function renderSessionList(
                               <SessionTabsProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
-                                    <DialogProvider>
-                                      <Probe />
-                                    </DialogProvider>
+                                    <ExitProvider exit={() => {}}>
+                                      <DialogProvider>
+                                        <Probe />
+                                      </DialogProvider>
+                                    </ExitProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
                               </SessionTabsProvider>

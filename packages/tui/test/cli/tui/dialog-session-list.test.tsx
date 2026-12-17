@@ -9,6 +9,7 @@ import { ArgsProvider } from "../../../src/context/args"
 import { ClientProvider } from "../../../src/context/client"
 import { DataProvider, useData } from "../../../src/context/data"
 import { Keymap } from "../../../src/context/keymap"
+import { ExitProvider } from "../../../src/context/exit"
 import { LocalProvider } from "../../../src/context/local"
 import { LocationProvider, useLocation } from "../../../src/context/location"
 import { PermissionProvider } from "../../../src/context/permission"
@@ -96,9 +97,11 @@ test("scopes sessions to the active session location", async () => {
                               <SessionTabsProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
-                                    <DialogProvider>
-                                      <Probe />
-                                    </DialogProvider>
+                                    <ExitProvider exit={() => {}}>
+                                      <DialogProvider>
+                                        <Probe />
+                                      </DialogProvider>
+                                    </ExitProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
                               </SessionTabsProvider>
@@ -188,9 +191,11 @@ test("finds and opens a session by exact ID", async () => {
                               <SessionTabsProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
-                                    <DialogProvider>
-                                      <Probe />
-                                    </DialogProvider>
+                                    <ExitProvider exit={() => {}}>
+                                      <DialogProvider>
+                                        <Probe />
+                                      </DialogProvider>
+                                    </ExitProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
                               </SessionTabsProvider>
