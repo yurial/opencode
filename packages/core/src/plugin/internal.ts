@@ -95,6 +95,7 @@ import { OpenCodeTools } from "../tool/plugin/opencode.js"
 import { QuestionTool } from "../tool/plugin/question.js"
 import { ReadTool } from "../tool/plugin/read.js"
 import { ArtifactTools } from "../tool/plugin/artifact.js"
+import { AutomationEtaPlugin } from "./automation-eta.js"
 import { AutomationTools } from "../tool/plugin/automation.js"
 import { CrossSessionTools } from "../tool/plugin/cross-session.js"
 import { SessionInterruptTool } from "../tool/plugin/session-interrupt.js"
@@ -260,6 +261,7 @@ const pre = [
   ReadTool.Plugin,
   ArtifactTools.Plugin,
   AutomationTools.Plugin,
+  AutomationEtaPlugin.Plugin,
   CancelTool.Plugin,
   WaitTool.Plugin,
   CdTool.Plugin,
