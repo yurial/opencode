@@ -6,13 +6,18 @@ import type ParcelWatcher from "@parcel/watcher"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { FSUtil } from "@opencode/util/fs-util"
 import { isRecord } from "@opencode/util/record"
-import { Cause, Context, Effect, FiberSet, Layer, PubSub, RcMap, Stream } from "effect"
+import { Cause, Context, Effect, Fiber, FiberSet, Layer, PubSub, RcMap, Stream } from "effect"
 import { lazy } from "../util/lazy.js"
 import { watch } from "node:fs"
 import path from "path"
 import loadBinding from "./watcher-binding.js"
 
 const SUBSCRIBE_TIMEOUT_MS = 10_000
+
+// WATCHER_DEBOUNCE_MS: the quiet window a burst of native updates is debounced
+// into before one flush republishes one update per unique (path, type) pair.
+// Ported from the fork's watcher debounce policy (server-hot-path R2).
+const WATCHER_DEBOUNCE_MS = 250
 
 const watcher = lazy((): typeof ParcelWatcher | undefined => {
   try {
@@ -87,27 +92,78 @@ export const layer = (options?: Options) =>
         return Service.of({ subscribe: () => Effect.succeed(Stream.empty) })
       }
       const native = yield* Native
+      const runFork = yield* FiberSet.makeRuntime()
 
       // Keys compare structurally (effect Equal), so equivalent watches share one entry.
       const watchers = yield* RcMap.make({
         lookup: (key: Target) =>
           Effect.gen(function* () {
             const pubsub = yield* Effect.acquireRelease(PubSub.unbounded<Update>(), (pubsub) => PubSub.shutdown(pubsub))
+            // Directory subscriptions (the parcel/inotify backend) debounce bursts: unique (path, type) pairs
+            // buffer up and one pending flush fiber republishes them all after the quiet window — the fork's
+            // watcher debounce policy, scoped to the inotify callback. File and entries watches run on fs.watch
+            // single updates and stay synchronous. The flush body past its sleep is atomic, so disposal either
+            // publishes a whole window or nothing.
+            const buffered = new Map<string, Set<Update["type"]>>()
+            let pending: Fiber.Fiber<void> | undefined
+            let disposed = false
+            const flush = Effect.gen(function* () {
+              yield* Effect.sleep(`${WATCHER_DEBOUNCE_MS} millis`)
+              const entries = [...buffered]
+              buffered.clear()
+              // Reset before publishing so updates arriving mid-flush schedule
+              // their own flush instead of being stranded in the buffer.
+              pending = undefined
+              for (const [file, types] of entries) {
+                for (const type of types) PubSub.publishUnsafe(pubsub, { path: file, type })
+              }
+            })
+            const publish = (update: Update) => {
+              if (key.type !== "directory") {
+                PubSub.publishUnsafe(pubsub, update)
+                return
+              }
+              if (disposed) return
+              const types = buffered.get(update.path)
+              if (types) types.add(update.type)
+              else buffered.set(update.path, new Set([update.type]))
+              if (!pending) pending = runFork(flush)
+            }
             const subscription = yield* Effect.acquireRelease(
               native.subscribe({
                 ...key,
-                publish: (update) => PubSub.publishUnsafe(pubsub, update),
+                publish,
               }),
               (subscription) =>
-                subscription
-                  ? Effect.promise(() => subscription.unsubscribe()).pipe(
-                      Effect.ignoreCause,
-                      Effect.andThen(Effect.logInfo("watcher stopped", { path: key.target, type: key.type })),
-                    )
-                  : Effect.void,
-              // Native subscription may stay pending up to SUBSCRIBE_TIMEOUT_MS;
-              // scope shutdown must not wait behind an uninterruptible acquisition.
-              { interruptible: true },
+                // Disposal drops everything still buffered and cancels the
+                // pending flush, so no update is republished after cleanup.
+                Effect.sync(() => {
+                  disposed = true
+                  buffered.clear()
+                }).pipe(
+                  Effect.andThen(
+                    pending
+                      ? Fiber.interrupt(pending).pipe(
+                          Effect.andThen(
+                            Effect.sync(() => {
+                              pending = undefined
+                            }),
+                          ),
+                        )
+                      : Effect.void,
+                  ),
+                  Effect.andThen(
+                    subscription
+                      ? Effect.promise(() => subscription.unsubscribe()).pipe(
+                          Effect.ignoreCause,
+                          Effect.andThen(Effect.logInfo("watcher stopped", { path: key.target, type: key.type })),
+                        )
+                      : Effect.void,
+                  ),
+                ),
+            // Native subscription may stay pending up to SUBSCRIBE_TIMEOUT_MS;
+            // scope shutdown must not wait behind an uninterruptible acquisition.
+            { interruptible: true },
             )
             if (!subscription) {
               // Unsupported backend: end subscriber streams instead of hanging them.

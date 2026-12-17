@@ -22,6 +22,7 @@ import { ConfigObservers } from "@opencode/core/config/plugin/observers"
 import { initRepo } from "../fixture/git"
 import { location } from "../fixture/location"
 import { tmpdir } from "../fixture/tmpdir"
+import { advance, drain } from "../lib/clock"
 import { testEffect } from "../lib/effect"
 import { host } from "../plugin/host"
 
@@ -107,6 +108,8 @@ describe("Watcher lifecycle", () => {
         yield* Deferred.await(publish)
         expect(counts.ready).toBe(0)
         yield* Deferred.succeed(acquired, undefined)
+        // The ready-callback update is debounced; advance the quiet window to flush it.
+        yield* drain
         expect(Option.getOrUndefined(yield* Fiber.join(consumer))).toEqual({
           path: "/shared/opencode.json",
           type: "create",
@@ -255,6 +258,91 @@ describe("Watcher lifecycle", () => {
       expect(counts.unsubscribes).toBe(1)
     })
   })
+})
+
+describe("Watcher debounce", () => {
+  const withTestWatcher = Effect.provide(Watcher.testLayer)
+
+  it.effect("coalesces a burst into one update per unique path and type", () =>
+    Effect.gen(function* () {
+      const test = yield* Watcher.Test
+      const attached = yield* Deferred.make<void>()
+      const updates = yield* test.subscribe(
+        { path: "/burst", type: "directory" },
+        Deferred.succeed(attached, undefined),
+      )
+      const received: Watcher.Update[] = []
+      yield* Stream.runForEach(updates, (update) => Effect.sync(() => received.push(update))).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      )
+      yield* Deferred.await(attached)
+      // One burst inside a single quiet window: repeated updates of one file,
+      // two distinct files, and a create+delete pair.
+      yield* test.emit({ path: "/burst/one.ts", type: "update" })
+      yield* test.emit({ path: "/burst/one.ts", type: "update" })
+      yield* test.emit({ path: "/burst/one.ts", type: "update" })
+      yield* test.emit({ path: "/burst/two.ts", type: "create" })
+      yield* test.emit({ path: "/burst/three.ts", type: "delete" })
+      yield* test.emit({ path: "/burst/pair.ts", type: "create" })
+      yield* test.emit({ path: "/burst/pair.ts", type: "delete" })
+      yield* drain
+      expect(received).toEqual([
+        { path: "/burst/one.ts", type: "update" },
+        { path: "/burst/two.ts", type: "create" },
+        { path: "/burst/three.ts", type: "delete" },
+        { path: "/burst/pair.ts", type: "create" },
+        { path: "/burst/pair.ts", type: "delete" },
+      ])
+    }).pipe(withTestWatcher),
+  )
+
+  it.effect("drops buffered updates when the watch is disposed", () =>
+    Effect.gen(function* () {
+      const test = yield* Watcher.Test
+      const attached = yield* Deferred.make<void>()
+      const updates = yield* test.subscribe(
+        { path: "/disposed", type: "directory" },
+        Deferred.succeed(attached, undefined),
+      )
+      const received: Watcher.Update[] = []
+      const collector = yield* Stream.runForEach(updates, (update) => Effect.sync(() => received.push(update))).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      )
+      yield* Deferred.await(attached)
+      yield* test.emit({ path: "/disposed/late.ts", type: "update" })
+      // Disposal cancels the pending flush before the quiet window elapses;
+      // the buffered update must never surface.
+      yield* Fiber.interrupt(collector)
+      yield* drain
+      expect(received).toEqual([])
+    }).pipe(withTestWatcher),
+  )
+
+  it.effect("publishes updates arriving after a flush in their own window", () =>
+    Effect.gen(function* () {
+      const test = yield* Watcher.Test
+      const attached = yield* Deferred.make<void>()
+      const updates = yield* test.subscribe(
+        { path: "/windows", type: "directory" },
+        Deferred.succeed(attached, undefined),
+      )
+      const received: Watcher.Update[] = []
+      yield* Stream.runForEach(updates, (update) => Effect.sync(() => received.push(update))).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      )
+      yield* Deferred.await(attached)
+      yield* test.emit({ path: "/windows/first.ts", type: "update" })
+      yield* advance(() => received.length === 1)
+      // A burst after a finished flush schedules its own window instead of
+      // being stranded by the reset pending fiber.
+      yield* test.emit({ path: "/windows/second.ts", type: "update" })
+      yield* advance(() => received.length === 2)
+      expect(received).toEqual([
+        { path: "/windows/first.ts", type: "update" },
+        { path: "/windows/second.ts", type: "update" },
+      ])
+    }).pipe(withTestWatcher),
+  )
 })
 
 function provide(
