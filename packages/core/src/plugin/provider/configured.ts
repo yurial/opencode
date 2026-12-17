@@ -11,6 +11,18 @@ export const configuredSettings = Effect.fn("ProviderPlugin.configuredSettings")
   return foldSettings(entries, id, current)
 })
 
+/**
+ * The provider's settings from the user's config documents only. Earlier provider plugins overlay their own settings
+ * on the provider, so its current settings cannot tell a configured value apart from theirs.
+ */
+export const configuredDocumentSettings = Effect.fn("ProviderPlugin.configuredDocumentSettings")(function* (
+  id: Provider.ID,
+) {
+  const service = yield* Effect.serviceOption(Config.Service)
+  const entries = Option.isSome(service) ? yield* service.value.entries() : []
+  return foldSettings(entries, id, undefined)
+})
+
 export function foldSettings(entries: readonly Entry[], id: string, initial: Provider.Settings | undefined) {
   return entries
     .filter((entry): entry is Document => entry.type === "document")

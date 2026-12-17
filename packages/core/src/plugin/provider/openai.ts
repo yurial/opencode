@@ -16,7 +16,7 @@ import { Session } from "../../session.js"
 import { SessionAffinity } from "../../session/affinity.js"
 import { SessionMessage } from "../../session/message.js"
 import type { PluginInternal } from "../internal.js"
-import { configuredSettings } from "./configured.js"
+import { configuredDocumentSettings } from "./configured.js"
 import { storedCredential } from "./credential-settings.js"
 import { OpenAISubscriptionModels } from "./openai-subscription-models.js"
 import { ProviderRefresh } from "./refresh.js"
@@ -59,7 +59,9 @@ const Claims = Schema.fromJsonString(
 )
 const decodeClaims = Schema.decodeUnknownOption(Claims)
 
-const browser = (app: App.Info) =>
+// `oauthApiBase` is the configured relay base for terminal token endpoints (oauth/token), or the issuer without one.
+// The authorize page always stays on the real issuer.
+const browser = (app: App.Info, oauthApiBase: string) =>
   ({
     integrationID: Integration.ID.make("openai"),
     method: {
@@ -114,13 +116,13 @@ const browser = (app: App.Info) =>
           url: authorizeURL(redirect, pkce, state),
           instructions: "Complete authorization in your browser. This window will close automatically.",
           callback: Deferred.await(code).pipe(
-            Effect.flatMap((value) => exchange(value, redirect, pkce, app)),
+            Effect.flatMap((value) => exchange(value, redirect, pkce, app, oauthApiBase)),
             Effect.map((tokens) => credential(browserMethodID, tokens)),
           ),
           submit: OauthRedirect.submit({ state, callback: code, received: (value) => value }),
         }
       }),
-    refresh: (value) => refresh(browserMethodID, value, app),
+    refresh: (value) => refresh(browserMethodID, value, app, oauthApiBase),
   }) satisfies IntegrationOAuthMethodRegistration
 
 function listen(server: Server) {
@@ -185,7 +187,9 @@ function addressInUse(error: Error) {
   return "code" in error && error.code === "EADDRINUSE"
 }
 
-const headless = (app: App.Info) =>
+// `oauthApiBase` is the configured relay base for terminal token endpoints (deviceauth/*, oauth/token), or the
+// issuer without one. The device login page always stays on the real issuer.
+const headless = (app: App.Info, oauthApiBase: string) =>
   ({
     integrationID: Integration.ID.make("openai"),
     method: {
@@ -196,7 +200,7 @@ const headless = (app: App.Info) =>
     authorize: () =>
       Effect.gen(function* () {
         const device = yield* request<{ device_auth_id: string; user_code: string; interval: string }>(
-          `${issuer}/api/accounts/deviceauth/usercode`,
+          `${oauthApiBase}/api/accounts/deviceauth/usercode`,
           {
             method: "POST",
             headers: headers("application/json", app),
@@ -212,7 +216,7 @@ const headless = (app: App.Info) =>
             while (true) {
               const response = yield* Effect.tryPromise({
                 try: (signal) =>
-                  fetch(`${issuer}/api/accounts/deviceauth/token`, {
+                  fetch(`${oauthApiBase}/api/accounts/deviceauth/token`, {
                     method: "POST",
                     headers: headers("application/json", app),
                     body: JSON.stringify({ device_auth_id: device.device_auth_id, user_code: device.user_code }),
@@ -232,6 +236,7 @@ const headless = (app: App.Info) =>
                     `${issuer}/deviceauth/callback`,
                     { verifier: data.code_verifier, challenge: "" },
                     app,
+                    oauthApiBase,
                   ),
                 )
               }
@@ -243,7 +248,7 @@ const headless = (app: App.Info) =>
           }),
         }
       }),
-    refresh: (value) => refresh(headlessMethodID, value, app),
+    refresh: (value) => refresh(headlessMethodID, value, app, oauthApiBase),
   }) satisfies IntegrationOAuthMethodRegistration
 
 // Persistent mode is a session instruction, so turning it on or off reaches the model as a durable, in-order update.
@@ -388,25 +393,34 @@ export const OpenAIPlugin = define({
       )
     })
 
+    // Config applies after provider plugins, so read it here: a custom baseURL may not decode zstd. The documents
+    // only, because other provider plugins (and this one) overlay their own baseURL on the provider settings.
+    const configured = yield* configuredDocumentSettings(Provider.ID.openai)
+    // A provider baseURL ending in /v1 is a corporate llm-proxy entry: "<base>/responses" serves the Codex API and
+    // the base without "/v1" relays the auth.openai.com token endpoints. Login pages stay on the real issuer, and
+    // without a configured baseURL nothing changes.
+    const baseURL = typeof configured?.baseURL === "string" ? configured.baseURL : undefined
+    const relay = relayBase(baseURL)
+    if (baseURL !== undefined && relay === undefined)
+      yield* Effect.logWarning(`providers.openai.settings.baseURL must end with /v1, ignoring ${baseURL}`)
     yield* ctx.integration.transform((editor) => {
-      editor.method.update(browser(ctx.app))
-      editor.method.update(headless(ctx.app))
+      editor.method.update(browser(ctx.app, relay ?? issuer))
+      editor.method.update(headless(ctx.app, relay ?? issuer))
     })
     yield* load()
     // Temporary: the Codex list from models.dev, see openai-subscription-models.ts.
     const plan = yield* OpenAISubscriptionModels.track("openai-codex", ctx.provider.reload())
-    // Config applies after provider plugins, so read it here: a custom baseURL may not decode zstd.
-    const configured = yield* configuredSettings(Provider.ID.openai)
     yield* ctx.provider.transform((providers) => {
       const item = providers.get(Provider.ID.openai)
       if (!item) return
       const account = chatgpt?.metadata?.accountID
       providers.update(item.provider.id, (provider) => {
         provider.settings = Provider.mergeOverlay(provider.settings, {
-          transport: provider.settings?.transport ?? "websocket",
-          ...(chatgpt ? { baseURL: codexBaseURL } : {}),
+          // The relay serves "<base>/responses" itself and does not accept the WebSocket upgrade.
+          transport: relay ? "http" : (provider.settings?.transport ?? "websocket"),
+          ...(chatgpt && relay === undefined ? { baseURL: codexBaseURL } : {}),
           // The ChatGPT backend rejects uncompressed bodies over ~1 MiB and decodes zstd.
-          ...(chatgpt && configured?.baseURL === undefined ? { encoding: provider.settings?.encoding ?? "zstd" } : {}),
+          ...(chatgpt && baseURL === undefined ? { encoding: provider.settings?.encoding ?? "zstd" } : {}),
         })
         if (!chatgpt) return
         provider.headers = Provider.mergeHeaders(provider.headers, {
@@ -521,8 +535,8 @@ function headers(contentType: string, app: App.Info) {
   return { "Content-Type": contentType, "User-Agent": App.useragent(app) }
 }
 
-function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app: App.Info) {
-  return request<TokenResponse>(`${issuer}/oauth/token`, {
+function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app: App.Info, oauthApiBase: string) {
+  return request<TokenResponse>(`${oauthApiBase}/oauth/token`, {
     method: "POST",
     headers: headers("application/x-www-form-urlencoded", app),
     body: new URLSearchParams({
@@ -535,8 +549,13 @@ function exchange(code: string, redirect: string, pkce: OauthLoopback.Pkce, app:
   })
 }
 
-function refresh(methodID: Integration.MethodID, value: Pick<Credential.OAuth, "refresh" | "metadata">, app: App.Info) {
-  return request<TokenResponse>(`${issuer}/oauth/token`, {
+function refresh(
+  methodID: Integration.MethodID,
+  value: Pick<Credential.OAuth, "refresh" | "metadata">,
+  app: App.Info,
+  oauthApiBase: string,
+) {
+  return request<TokenResponse>(`${oauthApiBase}/oauth/token`, {
     method: "POST",
     headers: headers("application/x-www-form-urlencoded", app),
     body: new URLSearchParams({
@@ -588,6 +607,13 @@ function authorizeURL(redirect: string, pkce: OauthLoopback.Pkce, state: string)
     state,
     originator: "opencode",
   })}`
+}
+
+// A provider baseURL ending in "/v1" is a Codex relay: the base without "/v1" hosts the token endpoints. An absent
+// or otherwise invalid baseURL returns undefined, so every endpoint keeps the legacy issuer behavior.
+function relayBase(baseURL: string | undefined) {
+  const base = baseURL?.replace(/\/+$/, "")
+  return base?.endsWith("/v1") ? base.slice(0, -3) : undefined
 }
 
 function extractAccountID(tokens: TokenResponse) {
