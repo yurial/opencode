@@ -427,6 +427,19 @@ Review files`,
       ),
     ),
   )
+  it.live("resolves {file:} directives in templates against the config directory", () =>
+    Effect.gen(function* () {
+      const texts = yield* runMarkdownCommandBody("Before {file:extra.md} after", { "extra.md": "extra body" })
+      expect(texts).toEqual(["Before extra body after"])
+    }),
+  )
+
+  it.live("replaces a missing {file:} reference in a template with the empty string", () =>
+    Effect.gen(function* () {
+      const texts = yield* runMarkdownCommandBody("Gap {file:nope.md} end", {})
+      expect(texts).toEqual(["Gap  end"])
+    })
+  )
 })
 
 const describeNative = Watcher.hasNativeBinding() && !process.env.CI ? describe : describe.skip
@@ -574,6 +587,49 @@ function runMarkdownCommand(frontmatter: string) {
       invocation: { sessionID: Session.ID.make("ses_test"), prompt: { text: "" }, delivery: "steer" },
     })
     return models
+  })
+}
+
+function runMarkdownCommandBody(body: string, files: Record<string, string>) {
+  return Effect.gen(function* () {
+    const tmp = yield* tmpdirScoped()
+    const fs = yield* FSUtil.Service
+    yield* fs.makeDirectory(path.join(tmp.path, "commands"))
+    yield* fs.writeFileString(path.join(tmp.path, "commands", "probe.md"), `---\ndescription: Probe\n---\n${body}`)
+    for (const [name, content] of Object.entries(files)) {
+      yield* fs.writeWithDirs(path.join(tmp.path, name), content)
+    }
+    const command = yield* Command.Service
+    const texts: string[] = []
+    yield* ConfigCommandPlugin.Plugin.effect(
+      host({
+        command: {
+          list: () => Effect.die("unused command.list"),
+          transform: command.transform,
+          reload: command.reload,
+        },
+        session: {
+          switchModel: () => Effect.die("unused session.switchModel"),
+          prompt: (input) =>
+            Effect.sync(() => {
+              texts.push(input.text)
+              return SessionInbox.User.make({
+                id: SessionMessage.ID.make("msg_test"),
+                sessionID: input.sessionID,
+                time: { created: DateTime.makeUnsafe(0) },
+                type: "user",
+                payload: { text: input.text },
+                delivery: "steer",
+              })
+            }),
+        },
+      }),
+    ).pipe(Effect.provide(Config.testLayer([directoryEntry(tmp.path)])))
+    yield* command.execute({
+      name: "probe",
+      invocation: { sessionID: Session.ID.make("ses_test"), prompt: { text: "" }, delivery: "steer" },
+    })
+    return texts
   })
 }
 

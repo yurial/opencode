@@ -151,6 +151,71 @@ permissions: [{ action: edit, resource: "*", effect: deny }]`,
     }),
   )
 
+  it.live("loads a frontmatter prompt over the Markdown body", () =>
+    Effect.gen(function* () {
+      const agent = yield* loadMarkdownAgent("prompt: Deploy carefully.", "Review carefully.", undefined, "Deploy carefully.")
+      expect(agent.system).toBe("Deploy carefully.")
+    }),
+  )
+
+  it.live("loads a frontmatter prompt over the body in a native Markdown agent", () =>
+    Effect.gen(function* () {
+      const agent = yield* loadMarkdownAgent(
+        `prompt: Deploy carefully.
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny`,
+        "Review carefully.",
+        undefined,
+        "Deploy carefully.",
+      )
+      expect(agent.system).toBe("Deploy carefully.")
+      expect(Permission.evaluate("edit", "example.txt", agent.permissions).effect).toBe("deny")
+    }),
+  )
+
+  it.live("resolves {file:} directives against the config directory", () =>
+    Effect.gen(function* () {
+      yield* loadMarkdownAgent("description: Probe", "Before {file:extra.md} after", { "extra.md": "extra body" }, "Before extra body after")
+    }),
+  )
+
+  it.live("preserves the config directory as baseDir across nested {file:} chains", () =>
+    Effect.gen(function* () {
+      yield* loadMarkdownAgent(
+        "description: Probe",
+        "Start {file:rules/a.md} end",
+        {
+          "rules/a.md": "{file:rules/b.md}",
+          "rules/b.md": "leaf",
+        },
+        "Start leaf end",
+      )
+    }),
+  )
+
+  it.live("replaces a missing {file:} reference with the empty string", () =>
+    Effect.gen(function* () {
+      yield* loadMarkdownAgent("description: Probe", "Gap {file:nope.md} end", undefined, "Gap  end")
+    }),
+  )
+
+  it.live("resolves {env:} directives in frontmatter and body", () =>
+    Effect.gen(function* () {
+      process.env.OPENCODE_TEST_DIRECTIVES_HOST = "test-host"
+      yield* loadMarkdownAgent(
+        'description: "host={env:OPENCODE_TEST_DIRECTIVES_HOST}"',
+        "user={env:OPENCODE_TEST_DIRECTIVES_HOST}",
+        undefined,
+        "user=test-host",
+      ).pipe(
+        Effect.tap((agent) => Effect.sync(() => expect(agent.description).toBe("host=test-host"))),
+        Effect.ensuring(Effect.sync(() => delete process.env.OPENCODE_TEST_DIRECTIVES_HOST)),
+      )
+    }),
+  )
+
   for (const variant of [undefined, "high"]) {
     it.live(`loads Markdown legacy temperature ${variant ? "with" : "without"} a separate variant`, () =>
       Effect.gen(function* () {
@@ -785,22 +850,25 @@ Mixed fields.`,
   )
 })
 
-function loadMarkdownAgent(frontmatter: string) {
+function loadMarkdownAgent(frontmatter: string, body = "Review carefully.", files?: Record<string, string>, system?: string) {
   return Effect.gen(function* () {
     const tmp = yield* tmpdirScoped()
     const fs = yield* FSUtil.Service
     yield* fs.makeDirectory(path.join(tmp.path, "agents"))
     yield* fs.writeFileString(
       path.join(tmp.path, "agents", "reviewer.md"),
-      `---\n${frontmatter}\n---\nReview carefully.`,
+      `---\n${frontmatter}\n---\n${body}`,
     )
+    for (const [name, content] of Object.entries(files ?? {})) {
+      yield* fs.writeWithDirs(path.join(tmp.path, name), content)
+    }
     const agents = yield* Agent.Service
     yield* ConfigAgentPlugin.Plugin.effect(host({ agent: agentHost(agents) })).pipe(
       Effect.provide(Config.testLayer([directoryEntry(tmp.path)])),
     )
     const agent = yield* agents.get(Agent.ID.make("reviewer"))
     if (!agent) throw new Error("expected configured Markdown agent")
-    expect(agent.system).toBe("Review carefully.")
+    expect(agent.system).toBe(system ?? body)
     return agent
   })
 }

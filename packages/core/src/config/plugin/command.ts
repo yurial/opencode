@@ -16,6 +16,7 @@ import { SubagentJob } from "../../session/subagent-job.js"
 import { ShellSelect } from "../../shell/select.js"
 import { FSUtil } from "@opencode/util/fs-util"
 import { ConfigMarkdown } from "../markdown.js"
+import { ConfigInlineFiles } from "../inline-files.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
 
 const decodeCommand = SchemaParser.decodeUnknownResult(ConfigCommand.Info)
@@ -126,7 +127,7 @@ function loadDirectory(fs: FSUtil.Interface, directory: string) {
       .pipe(Effect.orElseSucceed(() => [] as string[]))
     return yield* Effect.forEach(files.toSorted(), (filepath) =>
       fs.readFileStringSafe(filepath).pipe(
-        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content))),
+        Effect.flatMap((content) => (content === undefined ? Effect.undefined : decode(directory, filepath, content, fs))),
         Effect.orElseSucceed(() => undefined),
       ),
     ).pipe(
@@ -137,8 +138,11 @@ function loadDirectory(fs: FSUtil.Interface, directory: string) {
   })
 }
 
-const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string) {
-  const markdown = ConfigMarkdown.parseOption(content)
+const decode = Effect.fnUntraced(function* (directory: string, filepath: string, content: string, fs: FSUtil.Interface) {
+  // Directives resolve on the raw text before YAML parsing; relative {file:}
+  // paths anchor to the config directory the command was discovered in.
+  const resolved = yield* ConfigInlineFiles.resolve(content, filepath, fs, undefined, directory)
+  const markdown = ConfigMarkdown.parseOption(resolved)
   if (!markdown) {
     yield* Effect.logWarning("command file skipped", { filepath, reason: "markdown" })
     return

@@ -1,21 +1,25 @@
 export * as ConfigMarkdown from "./markdown.js"
 
 import matter from "gray-matter"
-export function parse(content: string) {
+import os from "os"
+import path from "path"
+
+export function parse(content: string, env?: Record<string, string>) {
+  const substituted = resolveEnvDirectives(content, env)
   // Passing options bypasses gray-matter's module-global content cache, which
   // it populates before parsing: a failed YAML parse poisons the entry and
   // every later parse of the same content replays it without throwing, so the
   // sanitize fallback below never runs. Upstream: jonschlinkert/gray-matter#166.
   try {
-    return matter(content, {})
+    return matter(substituted, {})
   } catch {
-    return matter(sanitize(content), {})
+    return matter(sanitize(substituted), {})
   }
 }
 
-export function parseOption(content: string) {
+export function parseOption(content: string, env?: Record<string, string>) {
   try {
-    return parse(content)
+    return parse(content, env)
   } catch {
     return undefined
   }
@@ -120,4 +124,91 @@ function scanFlow(text: string, state: FlowState) {
     }
   }
   return { status: "open" as const, state: { stack, quote } }
+}
+
+export const FILE_DIRECTIVE_REGEX = /\{file:([^}]+)\}/g
+
+export function fileDirectives(template: string) {
+  return Array.from(template.matchAll(FILE_DIRECTIVE_REGEX))
+}
+
+// Matches {env:NAME} directives where NAME contains no `}`. The capture group holds the variable name.
+export const ENV_DIRECTIVE_REGEX = /\{env:([^}]+)\}/g
+
+export function envDirectives(template: string) {
+  return Array.from(template.matchAll(ENV_DIRECTIVE_REGEX))
+}
+
+// Substitute every {env:NAME} with the variable value: the env map first, then
+// process.env, then the empty string. Plain text replacement, so running it on
+// raw markdown before YAML parsing lands values inside frontmatter.
+export function resolveEnvDirectives(content: string, env?: Record<string, string>): string {
+  return content.replace(ENV_DIRECTIVE_REGEX, (_, varName: string) => {
+    return (env?.[varName] ?? process.env[varName]) ?? ""
+  })
+}
+
+function resolveDirectiveDir(dir: string, directivePath: string) {
+  const expanded = directivePath.startsWith("~/") ? os.homedir() + directivePath.slice(1) : directivePath
+  return path.resolve(dir, expanded)
+}
+
+// Resolve every {file:path} directive by inlining the referenced file's body in
+// place of the directive, then substitute any {env:NAME} left in the assembled
+// text, so env placeholders in the original content or in an included file
+// resolve in one pass. Included files go through parseOption: their frontmatter
+// is dropped and only the body is inlined. Recursive {file:} chains follow with
+// cycle detection against `visited`; a missing, unreadable, or unparseable
+// reference is replaced with the empty string instead of failing the load.
+//
+// When `baseDir` is supplied it is preserved across the recursive chain, so
+// every level resolves relative paths against it. Without it each level
+// re-anchors to the directory of the file that introduced the directive.
+export async function resolveFileDirectives(
+  content: string,
+  filepath: string,
+  read: (path: string) => Promise<string | undefined>,
+  visited: Set<string> = new Set(),
+  baseDir?: string,
+  env?: Record<string, string>,
+): Promise<string> {
+  const matches = fileDirectives(content)
+  if (matches.length === 0) return resolveEnvDirectives(content, env)
+
+  const current = path.resolve(filepath)
+  const base = baseDir ?? path.dirname(current)
+  const nextVisited = new Set(visited)
+  nextVisited.add(current)
+
+  let result = content
+  for (const match of matches) {
+    const directive = match[0]
+    const target = resolveDirectiveDir(base, match[1].trim())
+    if (nextVisited.has(target)) {
+      result = result.replace(directive, () => "")
+      continue
+    }
+    const raw = await read(target)
+    if (raw === undefined) {
+      result = result.replace(directive, () => "")
+      continue
+    }
+    const parsed = parseOption(raw, env)
+    if (!parsed) {
+      result = result.replace(directive, () => "")
+      continue
+    }
+    const resolved = await resolveFileDirectives(
+      parsed.content,
+      target,
+      read,
+      nextVisited,
+      baseDir ?? path.dirname(target),
+      env,
+    )
+    // Replace with a function so `$&`-style sequences in the included body are
+    // not reinterpreted as replacement patterns.
+    result = result.replace(directive, () => resolved)
+  }
+  return resolveEnvDirectives(result, env)
 }

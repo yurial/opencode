@@ -9,6 +9,7 @@ import { Effect, FiberMap, PlatformError, PubSub, Result, Semaphore, Stream } fr
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { Config } from "../../config.js"
 import { Environment } from "../../environment/index.js"
+import { ConfigInlineFiles } from "../inline-files.js"
 import { Watcher } from "../../filesystem/watcher.js"
 import { InstructionDiscovery } from "../../instruction-discovery.js"
 import { Instructions } from "../../instructions/index.js"
@@ -203,6 +204,17 @@ export const Plugin = define({
           ),
         )
 
+      const inline = (found: InstructionDiscovery.File) =>
+        // Instruction files inline {file:} references and resolve {env:} after
+        // reading; remote sources keep their fetched text verbatim.
+        isUrl(found.path)
+          ? Effect.succeed(found)
+          : ConfigInlineFiles.resolve(found.content, found.path, fs).pipe(
+              Effect.map(
+                (content) => (content === found.content ? found : new InstructionDiscovery.File({ path: found.path, content })),
+              ),
+            )
+
       const refresh = Effect.fn("ConfigInstructionPlugin.refresh")(
         function* (file?: string) {
           const sources = yield* Effect.all({
@@ -211,9 +223,15 @@ export const Plugin = define({
             configured: isolate("configured", configuredSource()),
           })
           loaded.current =
-            Array.isArray(sources.global) && Array.isArray(sources.project) && Array.isArray(sources.configured)
-              ? { type: "available", files: [...sources.global, ...sources.project, ...sources.configured] }
-              : { type: "unavailable" }
+            !Array.isArray(sources.global) || !Array.isArray(sources.project) || !Array.isArray(sources.configured)
+              ? { type: "unavailable" }
+              : {
+                  type: "available",
+                  files: yield* Effect.forEach(
+                    [...sources.global, ...sources.project, ...sources.configured],
+                    inline,
+                  ),
+                }
           if (!file) return
           yield* Effect.logDebug("instructions rescanned", {
             file,

@@ -8,6 +8,7 @@ import { Effect, Result, SchemaIssue, SchemaParser } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
 import { ConfigMarkdown } from "../markdown.js"
+import { ConfigInlineFiles } from "../inline-files.js"
 import { ConfigEntryObserver } from "./entry-observer.js"
 import { FSUtil } from "@opencode/util/fs-util"
 import { ConfigAgentV1 } from "../../v1/config/agent.js"
@@ -45,7 +46,7 @@ export const Plugin = define({
       const files = yield* discover(fs, entry.path)
       return yield* Effect.forEach(files, (file) =>
         fs.readFileStringSafe(file.filepath).pipe(
-          Effect.flatMap((content) => (content ? decode(file, content) : Effect.succeed(undefined))),
+          Effect.flatMap((content) => (content ? decode(file, content, fs) : Effect.succeed(undefined))),
           Effect.orElseSucceed(() => undefined),
         ),
       ).pipe(Effect.map((documents) => documents.filter((document): document is Document => document !== undefined)))
@@ -147,8 +148,13 @@ function discover(fs: FSUtil.Interface, directory: string) {
 const decode = Effect.fnUntraced(function* (
   file: { directory: string; filepath: string; primary: boolean },
   content: string,
+  fs: FSUtil.Interface,
 ) {
-  const markdown = ConfigMarkdown.parseOption(content)
+  // Directives resolve on the raw text before YAML parsing, so {env:} and
+  // {file:} work inside frontmatter values too. Relative {file:} paths anchor
+  // to the config directory the agent was discovered in.
+  const resolved = yield* ConfigInlineFiles.resolve(content, file.filepath, fs, undefined, file.directory)
+  const markdown = ConfigMarkdown.parseOption(resolved)
   if (!markdown) {
     yield* Effect.logWarning("agent file skipped", { filepath: file.filepath, reason: "markdown" })
     return
@@ -162,6 +168,9 @@ const decode = Effect.fnUntraced(function* (
           .replace(/^(agent|agents|mode|modes)\//, "")
           .replace(/\.md$/, "")
   const body = markdown.content.trim()
+  // A frontmatter prompt replaces the body as the agent prompt.
+  const frontmatterPrompt = typeof markdown.data.prompt === "string" ? markdown.data.prompt : undefined
+  const prompt = frontmatterPrompt ?? body
   const keys = Object.keys(markdown.data)
   const unsupported = keys.filter((key) => !agentKeys.has(key))
   const legacy = unsupported.length > 0 && !keys.some((key) => nativeKeys.includes(key))
@@ -170,10 +179,10 @@ const decode = Effect.fnUntraced(function* (
   // Native files join a legacy model + variant without sending request/permissions through migration.
   const decoded = legacy
     ? Result.map(
-        decodeLegacyAgent({ name, ...markdown.data, prompt: body }, { errors: "all" }),
+        decodeLegacyAgent({ name, ...markdown.data, prompt }, { errors: "all" }),
         ConfigMigrateV1.migrateAgent,
       )
-    : decodeAgent({ ...ConfigMarkdown.joinLegacyVariant(markdown.data), system: body }, { errors: "all" })
+    : decodeAgent({ ...ConfigMarkdown.joinLegacyVariant(markdown.data), system: prompt }, { errors: "all" })
   if (Result.isFailure(decoded)) {
     yield* Effect.logWarning("agent file skipped", {
       filepath: file.filepath,

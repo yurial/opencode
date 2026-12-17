@@ -307,6 +307,54 @@ describe("ConfigInstructionPlugin.Plugin", () => {
     ),
   )
 
+  it.live("inlines {file:} directives and resolves {env:} in instruction files", () =>
+    tmpdirScoped().pipe(
+      Effect.flatMap((tmp) => {
+        const global = path.join(tmp.path, "global")
+        const home = path.join(tmp.path, "home")
+        const project = path.join(tmp.path, "repo")
+        const directory = path.join(project, "packages", "core")
+        const globalFile = path.join(global, "AGENTS.md")
+        const projectFile = path.join(project, "AGENTS.md")
+        const extraFile = path.join(project, "extra.md")
+        return Effect.gen(function* () {
+          yield* Effect.promise(async () => {
+            await fs.mkdir(global, { recursive: true })
+            await fs.mkdir(directory, { recursive: true })
+            await fs.writeFile(globalFile, "global")
+            await fs.writeFile(extraFile, "extra body")
+            await fs.writeFile(projectFile, "project {file:extra.md} {env:OPENCODE_TEST_DIRECTIVES_HOST}")
+          })
+          process.env.OPENCODE_TEST_DIRECTIVES_HOST = "test-host"
+          return Effect.gen(function* () {
+            const discovery = yield* start()
+            const initialized = yield* readInitial(yield* discovery.load())
+            expect(initialized.text).toContain(`Instructions from: ${projectFile}\nproject extra body test-host`)
+            expect(initialized.text).not.toContain("{file:")
+            expect(initialized.text).not.toContain("{env:")
+          }).pipe(
+            Effect.ensuring(Effect.sync(() => delete process.env.OPENCODE_TEST_DIRECTIVES_HOST)),
+            Effect.provide(
+              instructionLayer({
+                config: global,
+                home,
+                locationServiceLayer: Layer.succeed(
+                  Location.Service,
+                  Location.Service.of(
+                    location(
+                      { directory: AbsolutePath.make(directory) },
+                      { projectDirectory: AbsolutePath.make(project) },
+                    ),
+                  ),
+                ),
+              }),
+            ),
+          )
+        })
+      }),
+    ),
+  )
+
   it.live("loads configured files, globs, home paths, and URLs alongside AGENTS.md", () =>
     tmpdirScoped().pipe(
       Effect.flatMap((tmp) => {

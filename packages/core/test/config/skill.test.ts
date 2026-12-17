@@ -284,6 +284,28 @@ describe("ConfigSkillPlugin.Plugin", () => {
     ),
   )
 
+  it.live("inlines {file:} directives in skill bodies relative to the skill file", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const root = path.join(tmp.path, "skills")
+          yield* Effect.promise(async () => {
+            await fs.mkdir(path.join(root, "review"), { recursive: true })
+            await fs.writeFile(
+              path.join(root, "review", "SKILL.md"),
+              "---\nname: review\ndescription: Review\n---\nBefore {file:extra.md} after",
+            )
+            await fs.writeFile(path.join(root, "review", "extra.md"), "extra body")
+          })
+          const skill = yield* start([root], tmp.path)
+          expect((yield* skill.list()).find((item) => item.id === "review")?.content.trim()).toBe(
+            "Before extra body after",
+          )
+        }),
+      ),
+    ),
+  )
+
   it.live("keeps directory skills when a URL source fails", () =>
     Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
       Effect.flatMap((tmp) =>

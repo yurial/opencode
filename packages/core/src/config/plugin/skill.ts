@@ -14,6 +14,7 @@ import { AbsolutePath } from "../../schema.js"
 import { Skill } from "../../skill.js"
 import { SkillDiscovery } from "../../skill/discovery.js"
 import { SkillFile } from "./skill-file.js"
+import { ConfigInlineFiles } from "../inline-files.js"
 import { SkillScan } from "./skill-scan.js"
 
 type Source = Skill.DirectorySource | Skill.UrlSource
@@ -172,7 +173,10 @@ export const Plugin = define({
             })
             continue
           }
-          skills.push(parsed.skill)
+          // Skill bodies inline {file:} references after parsing; relative paths
+          // anchor to the skill file's own directory.
+          const inlined = yield* ConfigInlineFiles.resolve(parsed.skill.content, filepath, fs)
+          skills.push({ ...parsed.skill, content: inlined })
         }
       }
       yield* Effect.logDebug("skill source loaded", {
@@ -254,7 +258,10 @@ export const CompatibilityPlugin = define({
             const content = yield* fs.readFileStringSafe(filepath).pipe(Effect.orElseSucceed(() => undefined))
             if (!content) continue
             const parsed = SkillFile.parse(resolved, filepath, content)
-            if (parsed._tag === "Parsed") loaded.set(parsed.skill.id, parsed.skill)
+            if (parsed._tag === "Parsed") {
+              const inlined = yield* ConfigInlineFiles.resolve(parsed.skill.content, filepath, fs)
+              loaded.set(parsed.skill.id, { ...parsed.skill, content: inlined })
+            }
           }
         }
         skills.splice(0, skills.length, ...loaded.values())
