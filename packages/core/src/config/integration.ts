@@ -4,6 +4,7 @@ import { Effect, Option, Schema, SchemaGetter } from "effect"
 import { Config, type Entry } from "@opencode/schema/config"
 import { ConfigAgent } from "@opencode/schema/config/agent"
 import { ConfigCompaction } from "@opencode/schema/config/compaction"
+import { ConfigInteractive } from "@opencode/schema/config/interactive"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
 import { ConfigMedia } from "@opencode/schema/config/media"
 import { ConfigModel } from "@opencode/schema/config/model"
@@ -75,6 +76,7 @@ export const Remote = Schema.Struct({
   default_agent: lenient(Schema.String),
   compaction: lenient(ConfigCompaction.Info),
   tool_output: lenient(ConfigToolOutput.Info),
+  interactive: lenient(ConfigInteractive.Info),
   media: lenient(ConfigMedia.Info),
   warming: lenient(ConfigWarming.Warming),
   // Built-in agent overrides and the workspace's own agents. An agent this version can't parse drops only that agent.
