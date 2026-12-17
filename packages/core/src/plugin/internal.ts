@@ -49,6 +49,8 @@ import { Global } from "@opencode/util/global"
 import { Identity } from "../identity.js"
 import { Image } from "../image.js"
 import { InstructionDiscovery } from "../instruction-discovery.js"
+import { InteractiveJobs } from "../interactive/store.js"
+import { InteractiveTool } from "../interactive/tool.js"
 import { Integration } from "../integration.js"
 import { Job } from "../job.js"
 import { KV } from "../kv.js"
@@ -175,6 +177,7 @@ const nodes = [
   Image.node,
   InstructionDiscovery.node,
   Integration.node,
+  InteractiveJobs.node,
   Job.node,
   KV.node,
   aiClient,
@@ -265,6 +268,7 @@ const pre = [
   SessionInterruptTool.Plugin,
   SessionSearchTools.Plugin,
   ShellTool.Plugin,
+  InteractiveTool.Plugin,
   SkillTool.Plugin,
   SubagentTool.Plugin,
   CodeModeAgentsPlugin.Plugin,
