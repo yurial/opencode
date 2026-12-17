@@ -3,6 +3,7 @@ export * as ServerProcess from "./process"
 import { NodeHttpServer } from "@effect/platform-node"
 import { BrowserTunnelGateway } from "@opencode/core/experimental/browser-tunnel"
 import { Bus } from "@opencode/core/bus"
+import { FreezeDetector } from "@opencode/core/observability/freeze-detector"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Automation } from "@opencode/core/automation"
 import { SessionSearchBuild } from "@opencode/core/session/search-build"
@@ -133,6 +134,11 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
     if (lifecycle) {
       yield* installRestartContinuity(context).pipe(Effect.provideService(Scope.Scope, applicationScope))
     }
+    // Watchdog on the server's own event loop: it can only run when the loop is responsive,
+    // so a tick that fires late by more than the lag threshold logs a freeze episode (WARN on
+    // onset, INFO on end) through the process logger. The detector state is process-global;
+    // this fiber is the single watchdog, living in the application scope.
+    yield* Effect.forkIn(FreezeDetector.loop(), applicationScope)
     // Automations run from any server process (`service`, `opencode serve`, or `--standalone`); the table holds all their state.
     yield* Effect.forkIn(Context.get(context, Automation.Service).run, applicationScope)
     // Likewise the one-time session search build, once a location has sqlite_fts on.

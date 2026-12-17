@@ -44,6 +44,7 @@ const layer = Layer.effect(
     const self = LocationServiceMap.canonical(
       Location.Ref.make({ directory: location.directory, workspaceID: location.workspaceID }),
     )
+    const startedAt = performance.now()
     yield* project.activate(location.project.id)
     const unsubscribe = yield* bus.listen((event) => {
       if (!event.location || !durableSessionEventTypes.has(event.type)) return Effect.void
@@ -67,6 +68,13 @@ const layer = Layer.effect(
       }),
       Effect.forkScoped({ startImmediately: true }),
     )
+    // Activation covers project activation and bus wiring; it runs inside the layer build,
+    // between the "location-layer-start" and "location-layer" instance boot stages.
+    yield* Effect.logInfo("instance boot stage", {
+      stage: "location-lifecycle",
+      directory: location.directory,
+      durationMs: Math.round(performance.now() - startedAt),
+    })
     let closed = false
     let retained = 0
     const done = yield* Deferred.make<void>()

@@ -218,11 +218,23 @@ export function layer(ref: Location.Ref, options: Options = {}): Layer.Layer<Ser
       ),
     ),
     Layer.tap(() =>
-      Effect.logInfo("location services booted", {
+      Effect.logInfo("instance boot stage", {
+        stage: "location-layer",
         directory: ref.directory,
         workspaceID: ref.workspaceID,
         durationMs: Math.round(performance.now() - startedAt),
       }),
+    ),
+    // Dependencies build before the layers they are provided to, so this logs ahead of the
+    // graph build above; durationMs covers the synchronous compile that produced the layer.
+    Layer.provide(
+      Layer.effectDiscard(
+        Effect.logInfo("instance boot stage", {
+          stage: "location-layer-start",
+          directory: ref.directory,
+          durationMs: Math.round(performance.now() - startedAt),
+        }),
+      ),
     ),
   )
 }
