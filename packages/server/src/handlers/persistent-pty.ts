@@ -24,6 +24,7 @@ import { makeArtifact } from "./artifact"
 import { makeBlob } from "./blob"
 import { makeBrowserTunnel } from "./experimental/browser-tunnel"
 import { makePrimeTime } from "./experimental/prime-time"
+import { makeRequestDump } from "./experimental/request-dump"
 import { makeAutomation } from "./automation"
 import { makeEnvSecret } from "./env-secret"
 import { makeJob } from "./job"
@@ -56,6 +57,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const push = yield* makePush
     const envSecret = yield* makeEnvSecret
     const primeTime = yield* makePrimeTime
+    const requestDump = yield* makeRequestDump
 
     return handlers
       .handleRaw("media.get", (ctx) => mediaGet(ctx.params.hash, ctx.request))
@@ -113,6 +115,7 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("automation.delete", (ctx) => automation.remove(ctx.params.automationID))
       .handle("primeTime.get", () => primeTime.get())
       .handle("primeTime.switch", (ctx) => primeTime.switch(ctx.payload))
+      .handle("requestDump.create", (ctx) => requestDump.create(ctx.payload))
       .handle(
         "persistentPty.read",
         Effect.fnUntraced(function* (ctx) {
