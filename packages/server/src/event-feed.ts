@@ -40,6 +40,12 @@ export interface Extension {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/server/EventFeed") {}
 
+/**
+ * SSE frame for one event. Frames travel as plain text by contract: the feed is never wrapped in HTTP response
+ * compression. The event transport enforces this with `Cache-Control: no-transform` (ported from the fork's
+ * compression policy, where streaming responses are excluded from compression before any encoding decision), so
+ * subscribers always receive the frames byte-for-byte as rendered here.
+ */
 export function frame(event: OpenCodeEvent) {
   return `data: ${JSON.stringify(event)}\n\n`
 }

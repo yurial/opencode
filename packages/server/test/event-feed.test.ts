@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { gunzipSync } from "node:zlib"
 import { Agent } from "@opencode/core/agent"
 import { Bus } from "@opencode/core/bus"
 import { Credential } from "@opencode/schema/credential"
 import { Event } from "@opencode/schema/event"
 import { IntegrationID } from "@opencode/schema/integration-id"
 import { Deferred, Effect, Exit, Fiber, Option, Schema, Stream } from "effect"
+import { HttpEffect, HttpMiddleware, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { it } from "../../core/test/lib/effect"
 import { EventFeed } from "../src/event-feed"
 
@@ -198,7 +200,91 @@ describe("EventFeed", () => {
       expect(Array.from(yield* Fiber.join(received))).toEqual(["evt_good"])
     }),
   )
+
+  it.effect("serves the feed uncompressed: the SSE stream never becomes a compression candidate", () =>
+    Effect.gen(function* () {
+      const source = makeSource()
+      // No custom encode: the default render is EventFeed.frame, exactly what the served feed emits.
+      const feed = yield* EventFeed.make(source.observe)
+      const subscription = yield* feed.subscribe()
+      const connected = EventFeed.frame({
+        id: Event.ID.create(),
+        type: "server.connected",
+        data: { stream: subscription.id },
+      })
+      // The response shape the event handler serves: text/event-stream frames under the no-transform transport
+      // contract (heartbeat omitted; the compression decision never reaches it).
+      const sent = yield* serveThroughCompression(
+        HttpServerResponse.stream(Stream.make(connected).pipe(Stream.concat(subscription.events), Stream.encodeText), {
+          contentType: "text/event-stream",
+          headers: {
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Content-Type-Options": "nosniff",
+          },
+        }),
+        "gzip",
+      )
+      // Skipped by the no-transform contract: no encoding, and no compression-negotiation Vary either.
+      expect(sent?.headers["content-encoding"]).toBeUndefined()
+      expect(sent?.headers["vary"]).toBeUndefined()
+      const body = sent?.body
+      if (body?._tag !== "Stream") return yield* Effect.die(new Error("expected a stream body"))
+      // A stream restarts from its beginning on every collection, so the connected and live feed frames are
+      // read from one continuous pull.
+      const payload = event("wire")
+      yield* source.publish(payload)
+      const chunks = Array.from(yield* Stream.runCollect(Stream.take(body.stream, 2)))
+      expect(new TextDecoder().decode(chunks[0])).toBe(connected)
+      expect(new TextDecoder().decode(chunks[1])).toBe(EventFeed.frame(payload))
+    }),
+  )
+
+  it.effect("compression only stays off the feed through the no-transform contract", () =>
+    Effect.gen(function* () {
+      const payload = event("wire")
+      // The same content type and stream body without the handler's no-transform header: the header is load-bearing,
+      // and the middleware compresses the feed without it. If this stops holding, the transport contract broke.
+      const sent = yield* serveThroughCompression(
+        HttpServerResponse.stream(Stream.make(EventFeed.frame(payload)).pipe(Stream.encodeText), {
+          contentType: "text/event-stream",
+        }),
+        "gzip",
+      )
+      expect(sent?.headers["content-encoding"]).toBe("gzip")
+      const body = sent?.body
+      if (body?._tag !== "Stream") return yield* Effect.die(new Error("expected a stream body"))
+      const compressed = Buffer.concat(Array.from(yield* Stream.runCollect(body.stream)))
+      expect(new TextDecoder().decode(gunzipSync(compressed))).toBe(EventFeed.frame(payload))
+    }),
+  )
 })
+
+// Drives the response through the server's compression middleware exactly as the materializing transport does
+// (process.ts pipes `HttpMiddleware.compression()` onto the served app) and captures the response as sent.
+function serveThroughCompression(response: HttpServerResponse.HttpServerResponse, acceptEncoding: string) {
+  return Effect.gen(function* () {
+    let sent: HttpServerResponse.HttpServerResponse | undefined
+    yield* HttpEffect.toHandled(
+      Effect.succeed(response).pipe(HttpMiddleware.compression()),
+      (_request, sentResponse) =>
+        Effect.sync(() => {
+          sent = sentResponse
+        }),
+    ).pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(
+          new Request("http://opencode.local/api/event", {
+            headers: { host: "opencode.local:4096", "accept-encoding": acceptEncoding },
+          }),
+        ),
+      ),
+      Effect.provide(HttpServer.layerServices),
+    )
+    return sent
+  })
+}
 
 it.live("each stream gets its own ID, and a failing extension never fails it", () =>
   Effect.gen(function* () {
