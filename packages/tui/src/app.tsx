@@ -79,6 +79,7 @@ import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
 import { DialogSessionList } from "./component/dialog-session-list"
+import { openDumpRequest } from "./component/command-dump-request"
 import { DialogOpen, DialogOpenKey, moveOpenSession } from "./component/dialog-open"
 import { SessionTabs } from "./component/session-tabs"
 import { clampSessionTabsWidth, sessionTabsFitVertically, SESSION_SIDEBAR_WIDTH } from "./ui/layout"
@@ -918,6 +919,22 @@ function App() {
             return
           }
           dialog.replace(() => <DialogSessionList deleteCurrentOnSwitch={true} />)
+        },
+      },
+      {
+        name: "session.dump_request",
+        title: "Dump last request",
+        category: "Session",
+        suggested: false,
+        enabled: () => route.data.type === "session",
+        run: () => {
+          if (route.data.type !== "session") return
+          openDumpRequest({
+            dialog,
+            toast,
+            api: client.api,
+            sessionID: route.data.sessionID,
+          })
         },
       },
       {
