@@ -277,6 +277,10 @@ pub struct ProviderSettings {
     pub tls: Option<ProviderTls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timezone: Option<ProviderTimezone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(rename = "maxRetryDelaySec", default, skip_serializing_if = "Option::is_none")]
+    pub max_retry_delay_sec: Option<i64>,
     #[serde(flatten)]
     pub extra: IndexMap<String, serde_json::Value>,
 }
@@ -14599,6 +14603,10 @@ pub struct ConfigProviderSettings {
     pub tls: Option<ProviderTls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timezone: Option<ProviderTimezone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(rename = "maxRetryDelaySec", default, skip_serializing_if = "Option::is_none")]
+    pub max_retry_delay_sec: Option<i64>,
     #[serde(flatten)]
     pub extra: IndexMap<String, Option<serde_json::Value>>,
 }

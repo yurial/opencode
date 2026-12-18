@@ -16701,11 +16701,18 @@
             }
           },
           "404": {
-            "description": "SessionNotFoundError",
+            "description": "LocationNotFoundError | SessionNotFoundError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LocationNotFoundErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionNotFoundErrorEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -22814,6 +22821,16 @@
           },
           "timezone": {
             "$ref": "#/components/schemas/Provider.Timezone"
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "maxRetryDelaySec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "allOf": [
@@ -28794,6 +28811,16 @@
           },
           "timezone": {
             "$ref": "#/components/schemas/Provider.Timezone"
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "maxRetryDelaySec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "allOf": [

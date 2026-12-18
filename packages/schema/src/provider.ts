@@ -3,7 +3,7 @@ export * as Provider from "./provider.js"
 import { Effect, Schema } from "effect"
 import { Integration } from "./integration.js"
 import { ProviderCompatibility } from "./model-compatibility.js"
-import { optional, statics } from "./schema.js"
+import { NonNegativeInt, optional, statics } from "./schema.js"
 import { ephemeral, inventory } from "./event.js"
 
 export const ID = Schema.String.pipe(
@@ -114,6 +114,12 @@ export const Timezone = Schema.String.check(
 ).annotate({ identifier: "Provider.Timezone" })
 export type Timezone = typeof Timezone.Type
 
+/** Retry attempts for this provider's failed requests: `0` disables retries, unset keeps the built-in budget. */
+const Retries = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))
+
+/** Upper bound in seconds for computed retry delays; explicit provider retry hints ignore it. */
+const MaxRetryDelaySec = NonNegativeInt
+
 // The named fields are the settings OpenCode reads itself; every other key is a provider option for the provider package.
 export const Settings = Schema.StructWithRest(
   Schema.Struct({
@@ -126,6 +132,14 @@ export const Settings = Schema.StructWithRest(
     encoding: Encoding.pipe(optional),
     tls: Tls.pipe(optional),
     timezone: Timezone.pipe(optional),
+    retries: Retries.pipe(optional).annotate({
+      description:
+        "Maximum number of retries for failed requests to this provider (0-1000000; 0 disables retries). Unset keeps the built-in budget. Counted per request: 1 initial attempt plus up to this many retries.",
+    }),
+    maxRetryDelaySec: MaxRetryDelaySec.pipe(optional).annotate({
+      description:
+        "Upper bound in seconds for the computed retry delay (the exponential backoff). Explicit provider retry hints (retry-after headers, limit-reset times) are not capped.",
+    }),
   }),
   [Schema.Record(Schema.String, Schema.Any)],
 ).annotate({ identifier: "Provider.Settings" })

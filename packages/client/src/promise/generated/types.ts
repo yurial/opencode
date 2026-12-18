@@ -1460,6 +1460,8 @@ export type ProviderSettings = {
   encoding?: ProviderEncoding
   tls?: ProviderTls
   timezone?: ProviderTimezone
+  retries?: number
+  maxRetryDelaySec?: number
 } & { [x: string]: any }
 
 export type ModelSettings = { compaction?: ProviderCompaction; cache?: ProviderCache; encoding?: ProviderEncoding } & {
@@ -1476,6 +1478,8 @@ export type ConfigProviderSettings = {
   encoding?: ProviderEncoding
   tls?: ProviderTls
   timezone?: ProviderTimezone
+  retries?: number
+  maxRetryDelaySec?: number
 } & { [x: string]: JsonValue | null }
 
 export type ConfigModelSettings = {
