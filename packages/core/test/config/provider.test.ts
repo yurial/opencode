@@ -79,6 +79,34 @@ describe("ConfigProviderPlugin.Plugin", () => {
     }),
   )
 
+  it.effect("carries configured retry settings onto the provider, not the model", () =>
+    Effect.gen(function* () {
+      const models = yield* Model.Service
+      const providers = yield* Provider.Service
+      yield* addPlugin([
+        new Document({
+          type: "document",
+          info: decode({
+            providers: {
+              stubborn: {
+                package: "@opencode/ai/providers/openai-compatible",
+                settings: { baseURL: "https://stubborn.test/v1", retries: 1000000, maxRetryDelaySec: 30 },
+                models: { chat: {} },
+              },
+            },
+          }),
+        }),
+      ])
+      const settings = required(yield* providers.get(Provider.ID.make("stubborn"))).settings
+      expect(settings?.retries).toBe(1_000_000)
+      expect(settings?.maxRetryDelaySec).toBe(30)
+      // Retry settings are provider-level: the model's own settings never name them.
+      const model = required(yield* models.get(Provider.ID.make("stubborn"), Model.ID.make("chat")))
+      expect(model.settings?.retries).toBeUndefined()
+      expect(model.settings?.maxRetryDelaySec).toBeUndefined()
+    }),
+  )
+
   it.effect("keeps provider and model compatibility precedence across config documents", () =>
     Effect.gen(function* () {
       const providers = yield* Provider.Service

@@ -6,7 +6,19 @@ import { Clock, Duration, Effect, Pull, Schedule } from "effect"
 interface Input {
   readonly cause: AIError
   readonly retry: boolean
+  /** Per-provider overrides from `Provider.Settings`, read by the caller that knows the failing request's provider. */
+  readonly overrides?: Overrides
 }
+
+export interface Overrides {
+  /** Maximum retries after the initial attempt; unset keeps the built-in budget. */
+  readonly retries?: number
+  /** Cap in seconds for computed delays; explicit provider retry hints ignore it. */
+  readonly maxRetryDelaySec?: number
+}
+
+/** Retries a request gets when no provider override names a budget. */
+export const DEFAULT_RETRIES = 10
 
 /** Bound provider-requested delays so a hostile or buggy retry-after cannot stall a call for hours. */
 const RETRY_AFTER_MAX = Duration.toMillis("15 minutes")
@@ -19,18 +31,20 @@ const retryAfter = (input: Input) => {
   return undefined
 }
 
-// Exponential from 2s capped at 10s per gap, for 10 retries: 2, 4, 8, then 10 × 7, about 84s of
-// waiting when every attempt fails (67–101s with jitter). `min` takes the faster schedule, so the
-// cap applies per gap; `max` with `recurs` bounds the count.
-const schedule = Schedule.max([
-  Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]),
-  Schedule.recurs(10),
-]).pipe(
+// Exponential from 2s capped at 10s per gap. `min` takes the faster schedule, so the cap applies per gap; the retry
+// budget is enforced by the policy, which reads it per call from the input.
+const schedule = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("10 seconds")]).pipe(
   Schedule.jittered,
   Schedule.setInputType<Input>(),
   Schedule.modifyDelay(({ input, duration: delay }) => {
     const minimum = retryAfter(input)
-    const duration = minimum === undefined ? delay : Duration.max(delay, Duration.millis(minimum))
+    // An explicit retry-after wins over the cap; computed delays take the smaller of the two bounds.
+    const duration =
+      minimum === undefined
+        ? input.overrides?.maxRetryDelaySec === undefined
+          ? delay
+          : Duration.millis(Math.min(Duration.toMillis(delay), input.overrides.maxRetryDelaySec * 1000))
+        : Duration.max(delay, Duration.millis(minimum))
     return Effect.succeed(Duration.millis(Math.ceil(Duration.toMillis(duration))))
   }),
 )
@@ -76,18 +90,23 @@ export const policy = Effect.gen(function* () {
   const step = yield* Schedule.toStep(schedule)
   const unreachable = yield* Schedule.toStep(unreachableSchedule)
   let attempt = 1
+  // General retries only: unreachable failures retry on their own window, so they never spend this budget.
+  let general = 0
   let timeouts = 0
   return (input: Input) =>
     Effect.gen(function* () {
       if (isCertificateFailure(input.cause.reason)) return undefined
       const now = yield* Clock.currentTimeMillis
       // Unreachable failures don't spend the general allowance, so a flaky link that also drops streams keeps it.
-      const next = yield* (input.retry && isUnreachable(input.cause) ? unreachable : step)(now, input).pipe(
+      const unreachableFailure = input.retry && isUnreachable(input.cause)
+      if (!unreachableFailure && general >= (input.overrides?.retries ?? DEFAULT_RETRIES)) return undefined
+      const next = yield* (unreachableFailure ? unreachable : step)(now, input).pipe(
         Pull.catchDone(() => Effect.succeed(undefined)),
       )
       if (!next) return undefined
       const [, duration] = next
       attempt++
+      if (!unreachableFailure) general++
       if (input.cause.reason._tag === "Timeout") timeouts++
       return {
         attempt,
@@ -98,14 +117,19 @@ export const policy = Effect.gen(function* () {
 })
 
 /** Retry a buffered model call from scratch; failed attempts never contribute to its returned output. */
-export const retry = <A, R>(effect: Effect.Effect<A, AIError, R>) =>
+export const retry = <A, R>(effect: Effect.Effect<A, AIError, R>, overrides?: Overrides) =>
   Effect.gen(function* () {
     const decide = yield* policy
     while (true) {
       const result = yield* Effect.result(effect)
       if (result._tag === "Success") return result.success
-      const decision = yield* decide({ cause: result.failure, retry: result.failure.isRetryable })
-      if (!decision?.retry) return yield* result.failure
+      const failure = result.failure
+      const decision = yield* decide({
+        cause: failure,
+        retry: failure.isRetryable,
+        ...(overrides === undefined ? {} : { overrides }),
+      })
+      if (!decision?.retry) return yield* failure
       yield* Effect.sleep(Duration.millis(decision.delay))
     }
   })

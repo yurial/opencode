@@ -468,6 +468,10 @@ const layer = Layer.effect(
                 model: loaded.model.ref,
                 hook: prepared.retry,
                 retry: proposed,
+                overrides: {
+                  retries: loaded.model.retries,
+                  maxRetryDelaySec: loaded.model.maxRetryDelaySec,
+                },
               }),
             recoverContinuation,
             recoverOverflow: Effect.suspend(() =>

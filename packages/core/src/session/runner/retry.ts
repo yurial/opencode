@@ -19,6 +19,8 @@ interface Input {
   readonly model: Model.Ref
   readonly hook: (event: PluginHooks.Domains["session"]["retry"]) => Effect.Effect<void>
   readonly retry: boolean
+  /** The failing request's provider retry settings; unset keeps the built-in budget and caps. */
+  readonly overrides?: ModelRetry.Overrides
 }
 
 export interface Decision {
